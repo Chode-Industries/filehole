@@ -90,7 +90,7 @@ fn a_key_never_answers_a_question_it_was_not_meant_for() {
 fn ending_and_stopping_ask_first_and_say_what_is_cut_off() {
     let mut a = app(Look::Quiet); let sent = shots::set(&mut a, "room").unwrap();
     a.key(Key::Char('Q'));
-    assert!(draw(&a, 100, 30).plain().contains("7 files are still on their way to Baron von Toast."), "{}", draw(&a, 100, 30).plain());
+    assert!(draw(&a, 100, 30).plain().contains("7 files are still on their way to Comrade Turnip."), "{}", draw(&a, 100, 30).plain());
     a.key(Key::Enter); a.key(Key::Char(' ')); assert!(sent.try_recv().is_err(), "only y does it");
     a.key(Key::Esc); assert!(matches!(a.top(), Screen::Room));
     a.key(Key::Char('d')); assert!(sent.try_recv().is_err()); a.key(Key::Char('y')); assert!(matches!(sent.try_recv(), Ok(Do::Stop(_))));
@@ -136,7 +136,7 @@ fn strangers_text_stays_text() {
 #[test]
 fn links() {
     let l = demo::link("x");
-    assert_eq!(find_link(&format!("You’re Baron von Toast. {l} Best opened in a private window.")).as_deref(), Some(l.as_str()));
+    assert_eq!(find_link(&format!("You’re Comrade Turnip. {l} Best opened in a private window.")).as_deref(), Some(l.as_str()));
     assert_eq!(find_link(&format!("<{l}>.")).as_deref(), Some(l.as_str()));
     let l = format!("filehole:#k={0}&d={1}&t={1}", "A".repeat(43), "B".repeat(22));
     assert_eq!(find_link(&format!("Come in: {l}. Bring snacks")).as_deref(), Some(l.as_str()));

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const MB: f64 = 1e6;
-const NAMES: [&str; 14] = ["Baron von Toast", "Moist Marigold", "Soggy Zebu 47", "Damp Colonel", "Reluctant Teapot", "Feral Accordion", "Overdue Walrus", "Sideways Crumpet 8", "Velvet Badger", "Captain Gherkin", "Haunted Trousers", "Forgetful Narwhal", "Glorious Spatula 31", "Untied Hedgehog"];
+const NAMES: [&str; 14] = ["Comrade Turnip", "Comrade Radish", "Comrade Zeppelin", "Comrade Sausage", "Comrade Teapot", "Comrade Accordion", "Comrade Walrus", "Comrade Crumpet", "Comrade Badger", "Comrade Gherkin", "Comrade Trousers", "Comrade Narwhal", "Comrade Spatula", "Comrade Hedgehog"];
 const CODES: [&str; 4] = ["copper pancake 42", "velvet harbor 17", "marble pigeon 88", "winter kettle 63"];
 
 pub struct Sim { pub room: Room, t: f64, count: u64, base: Vec<(String, f64)>, plan: Vec<(f64, Plan)>, events: Vec<Event> }
@@ -46,21 +46,21 @@ impl Sim {
 
     /// The room in the pictures: four people, three things on the move, someone at the door.
     pub fn busy() -> Sim {
-        let mut s = Sim::bare("Unsupervised Moose", true);
-        for (n, v) in [("Baron von Toast", 21.4), ("Moist Marigold", 14.8), ("Soggy Zebu 47", 8.9)] { s.join(n, v) }
+        let mut s = Sim::bare("Comrade Cabbage-Soup", true);
+        for (n, v) in [("Comrade Turnip", 21.4), ("Comrade Radish", 14.8), ("Comrade Zeppelin", 8.9)] { s.join(n, v) }
         let me = s.room.me.clone();
-        s.load("Holiday footage", 4210.0, &me, &[("Baron von Toast", 0.45), ("Moist Marigold", 0.22), ("Soggy Zebu 47", 0.58)], State::Moving);
-        s.load("walrus_tapes.zip", 810.0, "Baron von Toast", &[(&me, 0.67)], State::Moving);
-        s.load("cabin plans", 64.0, &me, &[("Moist Marigold", 1.0)], State::Done);
+        s.load("Holiday footage", 4210.0, &me, &[("Comrade Turnip", 0.45), ("Comrade Radish", 0.22), ("Comrade Zeppelin", 0.58)], State::Moving);
+        s.load("walrus_tapes.zip", 810.0, "Comrade Turnip", &[(&me, 0.67)], State::Moving);
+        s.load("cabin plans", 64.0, &me, &[("Comrade Radish", 1.0)], State::Done);
         let files = ["The one with the goat.mov", "The other one with the goat.mov", "Lake at dawn.mov", "Dave falls in.mov", "Dave falls in again.mov", "Sunburn, a study.jpg", "Map with our route on it.pdf"];
         s.room.loads[0].files = files.iter().enumerate().map(|(i, f)| (format!("Holiday footage/{f}"), [1410, 1220, 640, 512, 400, 21, 7][i] * MB as u64)).collect();
         s.room.loads[0].padded = true; s.room.loads[0].count = 7; s.room.loads[2].count = 2;
         s.room.loads[1].place = "Downloads".into();
         s.room.loads[2].files = vec![("cabin plans/ground floor.pdf".into(), 41_000_000), ("cabin plans/loft.pdf".into(), 23_000_000)];
         s.room.people[2].route = Route::DirectAndShared; s.room.people[3].route = Route::Shared; s.room.people[1].route = Route::Direct;
-        for (who, text) in [("Baron von Toast", "is this the one with the goat"), ("Soggy Zebu 47", "there are two with the goat"), (&me, "sending both. brace yourselves"), ("Moist Marigold", "my barrel is filling up nicely"), ("Baron von Toast", "that sentence is haunting me")] { s.says(who, text) }
+        for (who, text) in [("Comrade Turnip", "is this the one with the goat"), ("Comrade Zeppelin", "there are two with the goat"), (&me, "sending both. brace yourselves"), ("Comrade Radish", "my barrel is filling up nicely"), ("Comrade Turnip", "that sentence is haunting me")] { s.says(who, text) }
         s.events.clear();
-        s.knock("Damp Colonel");
+        s.knock("Comrade Sausage");
         s.t = 6.0;
         s.plan = vec![(20.0, Plan::Says(name(0), "the goat has entered the frame")), (34.0, Plan::Offers(name(1), "marigold_mix_final.flac", 41.0)), (55.0, Plan::Wants(name(2), "the photo where Dave falls in")), (70.0, Plan::Says(name(2), "I would like it framed"))];
         s
@@ -68,7 +68,7 @@ impl Sim {
 
     /// As many people and files as asked for, in every state there is.
     pub fn crowd(people: usize, loads: usize) -> Sim {
-        let mut s = Sim::bare("Unsupervised Moose", true);
+        let mut s = Sim::bare("Comrade Cabbage-Soup", true);
         for i in 0..people.saturating_sub(1) { s.join(&if i < NAMES.len() { name(i) } else { format!("{} {}", name(i), i) }, 3.0 + (i * 7 % 23) as f64) }
         let me = s.room.me.clone();
         let states = [State::Moving, State::Moving, State::Done, State::Paused, State::Waiting, State::Checking, State::Refused, State::Saving, State::Stopped, State::Failed, State::Asked, State::Offered];
@@ -109,9 +109,9 @@ impl Sim {
     }
 
     /// A host waiting for company: the link's open, nobody's here.
-    pub fn alone() -> Sim { let mut s = Sim::bare("Unsupervised Moose", true); for i in 0..2 { s.room.people.push(person(&name(i), false)) } s.room.link = Link::Open; s }
+    pub fn alone() -> Sim { let mut s = Sim::bare("Comrade Cabbage-Soup", true); for i in 0..2 { s.room.people.push(person(&name(i), false)) } s.room.link = Link::Open; s }
 
-    pub fn with(stage: Stage) -> Sim { let mut s = Sim::bare("Soggy Lantern 47", false); s.room.stage = stage; s }
+    pub fn with(stage: Stage) -> Sim { let mut s = Sim::bare("Comrade Doorknob", false); s.room.stage = stage; s }
 
     pub fn host(me: String, people: Vec<String>, stealth: bool) -> Sim {
         let mut s = Sim::bare(&me, true);
@@ -134,7 +134,7 @@ impl Sim {
 
     fn knock(&mut self, who: &str) {
         self.count += 1;
-        let listed = self.room.people.iter().any(|p| p.name == who) || who == "Damp Colonel";
+        let listed = self.room.people.iter().any(|p| p.name == who) || who == "Comrade Sausage";
         self.room.knocks.push(Knock { key: self.count, name: who.into(), codes: CODES.map(String::from), listed, taken: self.room.people.iter().any(|p| p.name == who && p.id.is_some()) });
         self.events.push(Event::SomeoneAtTheDoor);
     }

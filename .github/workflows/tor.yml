@@ -1,0 +1,17 @@
+# Whether the Tor inside the program gets through the real network to the trackers. By hand, or by pushing to `tor-check`.
+name: tor
+on:
+  push: { branches: [tor-check] }
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  tor:
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-latest, windows-latest] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: cargo test --locked -p hole-core --lib real_tor -- --ignored --nocapture

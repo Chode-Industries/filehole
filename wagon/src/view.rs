@@ -232,7 +232,7 @@ fn start(g: &mut Grid, a: &App, r: Area, p: &Pal, at: usize) {
             0 => { let s = if live { "You get a link for each person you invite." } else { "This copy can’t." }; g.text(col, y, w, s, p.soft, false); }
             1 => a.link.draw(g, col, y, w, "Paste it here", at == 1, p.ink, p.soft, p.flow),
             2 => { g.text(col, y, 5, on(a.hiding || a.stealth), if a.hiding || a.stealth { p.flow } else { p.soft }, false); say(g, col + 6, y, w.saturating_sub(6), r.end(), "Others never see your address. Slower, needs a relay.", p.soft); }
-            4 => { g.text(col, y, 5, on(a.tor), if a.tor { p.flow } else { p.soft }, false); y = say(g, col + 6, y, w.saturating_sub(6), r.end(), "Trackers don’t see your address. Needs Tor Browser open.", p.soft) - 1; }
+            4 => { g.text(col, y, 5, on(a.tor), if a.tor { p.flow } else { p.soft }, false); y = say(g, col + 6, y, w.saturating_sub(6), r.end(), "Trackers don’t see your address. Takes up to a minute to start.", p.soft) - 1; }
             _ => { g.text(col, y, 5, on(a.stealth), if a.stealth { p.flow } else { p.soft }, false);
                 let s = if tight { "Hidden address, random names, padded sizes, no sound." } else { "Hidden address, random names, padded sizes, no sound, Esc twice blanks the screen. Your internet provider still sees that something connected." };
                 y = say(g, col + 6, y, w.saturating_sub(6), r.end(), s, p.soft) - 1; }

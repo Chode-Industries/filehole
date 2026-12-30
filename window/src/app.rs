@@ -216,7 +216,7 @@ impl App {
         ui.add_space(8.0);
         egui::CollapsingHeader::new("Privacy").show(ui, |ui| {
             if switch(ui, self.tor, "Find each other through Tor") { self.tor = !self.tor }
-            small(ui, "The tracker that introduces you doesn’t see your address. The files still go straight across. Tor Browser has to be open.");
+            small(ui, "The tracker that introduces you doesn’t see your address. The files still go straight across. Starting takes up to a minute.");
             if switch(ui, self.hide, "Hide my address from the others") { self.hide = !self.hide; if !self.hide { self.stealth = false } }
             small(ui, "Slower. Everything goes through a relay that somebody runs, and it can’t read any of it.");
             if switch(ui, self.stealth, "Stealth") { self.stealth = !self.stealth; if self.stealth { self.hide = true; self.deck = None } }

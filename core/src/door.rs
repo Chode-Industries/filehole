@@ -19,6 +19,7 @@ use mio::{Events, Interest, Poll, Token, Waker};
 use quinn_proto as quic;
 use quinn_udp::{RecvMeta, UdpSockRef, UdpSocketState, BATCH_SIZE};
 use serde_json::{json, Value};
+use crate::tor::Tor;
 use std::collections::{HashMap, HashSet};
 use std::io::{ErrorKind, IoSliceMut, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr};
@@ -50,7 +51,7 @@ const FRESH: Duration = Duration::from_secs(20); // how often we look at our own
 pub const ONLY: &str = "AAAAAAAAAAAAAAAAAAAAAA";
 
 /// Where to meet. FILEHOLE_TRACKERS=ws://... names others, for tests or for people who run their own; both sides need the same.
-fn trackers() -> Vec<String> {
+pub(crate) fn trackers() -> Vec<String> {
     match std::env::var("FILEHOLE_TRACKERS") { Ok(t) if !t.trim().is_empty() => t.split(',').map(|t| t.trim().to_string()).collect(), _ => TRACKERS.map(String::from).to_vec() }
 }
 
@@ -67,7 +68,7 @@ const FAILED: &str = "Couldn’t start.";
 
 impl Door {
     /// Starts the room's relay in this program and a door to it. Returns the port the host itself uses.
-    pub fn host(room: &[u8], token: &[u8], tor: Option<SocketAddr>) -> Result<Door, String> {
+    pub fn host(room: &[u8], token: &[u8], tor: Option<Tor>) -> Result<Door, String> {
         let (stop, (tx, rx)) = (Arc::new(AtomicBool::new(false)), channel());
         let carried = Arc::new(AtomicU64::new(0));
         let mut l = hole_relay::Limits::default();
@@ -83,7 +84,7 @@ impl Door {
     }
 
     /// `print`: the fingerprint in the link.
-    pub fn guest(room: &[u8], print: &str, tor: Option<SocketAddr>) -> Result<Door, String> {
+    pub fn guest(room: &[u8], print: &str, tor: Option<Tor>) -> Result<Door, String> {
         let l = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|_| FAILED)?;
         l.set_nonblocking(true).map_err(|_| FAILED)?;
         let port = l.local_addr().map_err(|_| FAILED)?.port();
@@ -92,7 +93,7 @@ impl Door {
         Ok(d)
     }
 
-    fn start(room: &[u8], mut role: Role, tor: Option<SocketAddr>) -> Option<Door> {
+    fn start(room: &[u8], mut role: Role, tor: Option<Tor>) -> Option<Door> {
         let me = Me::new(STREAMS)?;
         let poll = Poll::new().ok()?;
         let waker = Arc::new(Waker::new(poll.registry(), Token(0)).ok()?);
@@ -147,7 +148,7 @@ struct Work {
     poll: Poll, rx: Receiver<Msg>, tx: Sender<Msg>, waker: Arc<Waker>, role: Role, end: quic::Endpoint, me: Me,
     ask: [u8; 32], seal: Sealer, hash: String, peer: String, trackers: Vec<Tracker>, up: Arc<AtomicUsize>,
     /// The trackers are reached through this, or not at all.
-    tor: Option<SocketAddr>,
+    tor: Option<Tor>,
     socks: Vec<Sock>, next_token: usize,
     /// Addresses being tried: until when, when next, and how often so far.
     seek: HashMap<SocketAddr, (Instant, Instant, u32)>,
@@ -266,7 +267,7 @@ impl Work {
         let (tls, rest) = match t.url.strip_prefix("wss://") { Some(r) => (true, r), None => (false, t.url.strip_prefix("ws://").unwrap_or("")) };
         let (at, path) = rest.split_once('/').unwrap_or((rest, ""));
         let Some(place) = Place::parse(&format!("http{}://{at}", if tls { "s" } else { "" })).filter(Place::fine) else { return };
-        let place = Place { tor: self.tor, ..place };
+        let place = Place { tor: self.tor.clone(), ..place };
         t.line += 1;
         let (line, tx, w) = (t.line, self.tx.clone(), self.waker.clone());
         t.socket = Some(Socket::dial(place, path.into(), move |m| { let _ = tx.send(Msg::Tracker(k, line, m)); let _ = w.wake(); }));

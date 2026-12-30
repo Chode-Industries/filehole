@@ -901,7 +901,7 @@ fn print(r: &Room) -> u64 {
     h.0.finish() | 1
 }
 
-/// What to call a group: "all three", "Baron von Toast and Zebu", "Baron von Toast and 4 others".
+/// What to call a group: "all three", "Comrade Turnip and Comrade Radish", "Comrade Turnip and 4 others".
 pub fn crowd(names: &[&str], everyone: usize, max: usize) -> String {
     const N: [&str; 11] = ["two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
     match names {

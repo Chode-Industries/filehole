@@ -28,6 +28,7 @@ pub mod serve;
 pub mod socket;
 mod stage;
 mod steady;
+mod tor;
 pub mod words;
 
 pub use api::*;

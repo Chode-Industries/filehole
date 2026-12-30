@@ -169,7 +169,7 @@ const tests = {
   async 'here: found through Tor, or not at all' () {
     const { seen, env, close } = await fakeTor()
     const h = await rustHost(env, B), g = await join(h, B, env); await g.until(x => x.allDirect); assert.ok(seen.length >= 2 && new Set(seen.map(s => s[0])).size === seen.length, 'a way of its own for each')
-    const no = rust(['host', FH, A], { TOR: '1', FILEHOLE_TOR: '127.0.0.1:1' }); await no.gone; assert.match(no.log[0].why, /Tor isn’t running/)
+    const no = rust(['host', FH, A], { TOR: '1', FILEHOLE_TOR: '127.0.0.1:1' }); await no.gone; assert.match(no.log[0].why, /(Tor isn’t running at the address)/)
     close()
   },
 

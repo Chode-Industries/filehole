@@ -42,6 +42,7 @@ final class Engine {
     this.hears = hears;
     ProcessBuilder b = new ProcessBuilder(new File(c.getApplicationInfo().nativeLibraryDir, "libhole.so").getPath());
     b.environment().clear();
+    b.environment().put("TMPDIR", c.getNoBackupFilesDir().getPath()); // for Tor, while it's on
     program = b.redirectError(new File("/dev/null")).start();
     to = program.getOutputStream();
     writer.scheduleWithFixedDelay(this::addresses, 0, 4, TimeUnit.SECONDS);

@@ -4,6 +4,7 @@ description = "Pump Wagon: File Hole in a terminal, by Chode Industries"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
 
 [dependencies]
 hole-core = { path = "../core" }

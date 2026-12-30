@@ -16,6 +16,7 @@ use crate::pipe::Json;
 use crate::relay::Relay;
 use crate::socket::Place;
 use serde_json::json;
+use crate::tor::Tor;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -107,10 +108,7 @@ const SEEN: Duration = Duration::from_secs(8);
 static ROOMS: Mutex<Vec<(usize, Sender<Msg>)>> = Mutex::new(vec![]);
 fn mark(r: &Arc<Mutex<Room>>) -> usize { Arc::as_ptr(r) as usize }
 
-fn tor_or(want: bool) -> Result<Option<std::net::SocketAddr>, String> {
-    if !want { return Ok(None) }
-    crate::socket::find_tor().map(Some).ok_or("Tor isn’t running on this computer. Open Tor Browser and leave it open, then try again.".into())
-}
+fn tor_or(want: bool) -> Result<Option<Tor>, String> { want.then(Tor::get).transpose() }
 
 pub fn start(how: Start) -> Result<Handle, String> {
     match how {
@@ -119,10 +117,10 @@ pub fn start(how: Start) -> Result<Handle, String> {
             let mut door = None;
             if let Some(d) = &place.door {
                 if hiding { return Err("This room runs on the computer of the person who opened it, and going there shows them your address. Turn hiding off, or ask them to open the room at a temporary address.".into()) }
-                let d = Door::guest(&key, d, tor)?;
+                let d = Door::guest(&key, d, tor.clone())?;
                 place.port = d.port;
                 door = Some(d);
-            } else { place.tor = tor }
+            } else { place.tor = tor.clone() }
             // On a relay with Tor enabled, bar direct clearnet UDP/STUN/QUIC so the real IP cannot leak.
             let hiding = hiding || (door.is_none() && tor.is_some());
             run(place, key, vec![], ticket, hiding, false, None, door, move |s| s.mesh.expect(&print)) }
@@ -133,7 +131,7 @@ pub fn start(how: Start) -> Result<Handle, String> {
                 Through::Here => {
                     if hiding || stealth { return Err("Your computer is where the others meet, so your address can’t be hidden that way. To hide it, open the room at a temporary address or on a relay.".into()) }
                     let (key, token) = (crate::crypto::random::<32>().to_vec(), crate::crypto::random::<32>().to_vec());
-                    let d = Door::host(&key, &token, tor)?;
+                    let d = Door::host(&key, &token, tor.clone())?;
                     let place = Place { tls: false, host: "127.0.0.1".into(), port: d.port, room: Some(crate::crypto::room_id(&token)), door: Some(d.print.clone()), tor: None };
                     door = Some(d);
                     (place, key, token, None)
@@ -144,7 +142,7 @@ pub fn start(how: Start) -> Result<Handle, String> {
                     let mut place = Place::parse(at.trim()).filter(|p| p.fine() && p.room.is_none()).ok_or("That isn’t a relay’s address. It starts with https:// and has nothing after the name.")?;
                     let token = crate::crypto::random::<32>().to_vec();
                     place.room = Some(crate::crypto::room_id(&token));
-                    place.tor = tor;
+                    place.tor = tor.clone();
                     (place, crate::crypto::random::<32>().to_vec(), token, None)
                 }
             };

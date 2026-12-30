@@ -2,9 +2,10 @@
 use mio::{Events, Interest, Poll, Token, Waker};
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
+use crate::tor::Tor;
 use std::collections::VecDeque;
 use std::io::{self, ErrorKind, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::net::TcpStream;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -20,8 +21,8 @@ const LARGEST: usize = 17 << 20;
 pub struct Place { pub tls: bool, pub host: String, pub port: u16, pub room: Option<String>,
     /// The room runs in the program of whoever opened it, and this is the fingerprint of the door to it. We only see our own end of the line.
     pub door: Option<String>,
-    /// Go there through Tor, which is listening here on this computer. It finds the address too, so nobody nearby sees the name.
-    pub tor: Option<SocketAddr> }
+    /// Go there through Tor.
+    pub tor: Option<Tor> }
 
 impl Place {
     /// From the part of a link before the #. Only an address, and /r/ with the room's name if it's on a relay: no user name, nothing else.
@@ -106,43 +107,8 @@ impl Write for Line {
     fn flush(&mut self) -> io::Result<()> { match self { Line::Plain(t) => t.flush(), Line::Tls(s) => s.flush() } }
 }
 
-/// Where Tor is listening on this computer: by itself, or as part of an open Tor Browser. FILEHOLE_TOR=address names another place.
-pub fn find_tor() -> Option<SocketAddr> {
-    let list = match std::env::var("FILEHOLE_TOR") { Ok(t) => t.parse().into_iter().collect(), Err(_) => [9050, 9150].map(|p| SocketAddr::from((Ipv4Addr::LOCALHOST, p))).to_vec() };
-    list.into_iter().find(|a| {
-        let Ok(mut s) = TcpStream::connect_timeout(a, Duration::from_millis(500)) else { return false };
-        let _ = s.set_read_timeout(Some(Duration::from_secs(1)));
-        let mut b = [0; 2];
-        s.write_all(&[5, 1, 2]).is_ok() && s.read_exact(&mut b).is_ok() && b == [5, 2]
-    })
-}
-
-/// A line through Tor. Every one gets a name and password of its own, which makes Tor take another way for each.
-fn through_tor(tor: SocketAddr, place: &Place) -> Option<TcpStream> {
-    let mut s = TcpStream::connect_timeout(&tor, PATIENCE / 2).ok()?;
-    s.set_read_timeout(Some(PATIENCE * 3)).ok()?; // finding a way can take a while
-    s.set_write_timeout(Some(PATIENCE)).ok()?;
-    let _ = s.set_nodelay(true);
-    let (mut two, name) = ([0; 2], crate::crypto::new_id());
-    s.write_all(&[5, 1, 2]).ok()?;
-    s.read_exact(&mut two).ok()?;
-    if two != [5, 2] { return None }
-    let n = name.len() as u8;
-    s.write_all(&[&[1, n], name.as_bytes(), &[n], name.as_bytes()].concat()).ok()?;
-    s.read_exact(&mut two).ok()?;
-    if two[1] != 0 { return None }
-    s.write_all(&[&[5, 1, 0, 3, u8::try_from(place.host.len()).ok()?], place.host.as_bytes(), &place.port.to_be_bytes()].concat()).ok()?;
-    let mut head = [0; 5];
-    s.read_exact(&mut head).ok()?;
-    if head[1] != 0 { return None }
-    let rest = match head[3] { 1 => 5, 3 => head[4] as usize + 2, 4 => 17, _ => return None };
-    s.read_exact(&mut vec![0; rest]).ok()?;
-    s.set_read_timeout(Some(PATIENCE)).ok()?;
-    Some(s)
-}
-
 fn connect(place: &Place) -> Option<TcpStream> {
-    if let Some(t) = place.tor { return through_tor(t, place) } // never any other way
+    if let Some(t) = &place.tor { return t.line(place) } // never any other way
     let proxy = if place.tls { proxy(&place.host) } else { None };
     let (host, port) = proxy.as_ref().map_or((place.host.as_str(), place.port), |p| (p.0.as_str(), p.1));
     let tcp = crate::outside::find(host, port).into_iter().find_map(|a| TcpStream::connect_timeout(&a, PATIENCE / 2).ok())?;
@@ -182,6 +148,16 @@ fn tls() -> Arc<ClientConfig> {
         c.resumption = rustls::client::Resumption::disabled(); // nothing kept about where we've been
         Arc::new(c)
     }).clone()
+}
+
+/// Whether something there speaks our language.
+#[cfg(test)]
+pub(crate) fn reaches(url: &str, tor: Option<Tor>) -> bool {
+    let base = url.replacen("ws", "http", 1); let base = base.splitn(4, '/').take(3).collect::<Vec<_>>().join("/");
+    let place = Place { tor, ..Place::parse(&base).unwrap() };
+    let Some(tcp) = connect(&place) else { return false };
+    let line = StreamOwned::new(ClientConnection::new(tls(), ServerName::try_from(place.host.clone()).unwrap()).unwrap(), Tcp::Std(tcp));
+    tungstenite::client::client_with_config(url, Line::Tls(Box::new(line)), None).is_ok()
 }
 
 fn run(place: &Place, path: &str, s: &Shared, on: &mut dyn FnMut(In)) -> Option<u16> {

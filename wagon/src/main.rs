@@ -21,7 +21,7 @@ Pump Wagon: File Hole in a terminal, by Chode Industries
   --colours true|256|16|none if the guess is wrong. NO_COLOR works too
   --relay ADDRESS            open rooms on this relay instead of on this computer, such as
                              https://relay.example.com (or set FILE_HOLE_RELAY). Joining needs nothing
-  --tor                      find each other through Tor (Tor Browser has to be open)
+  --tor                      find each other through Tor, which is built in (slower to start)
 @TEMPORARY@  --quiet-bell               no sound when someone's at the door
   --demo                     a room full of invented people
   --tui-shot PATH            write one picture as text and stop
@@ -154,7 +154,7 @@ fn live(mut app: App, colours: Colours) -> Result<(), String> {
     let mut term = sys::Terminal::enter()?;
     // For check/terminal.py: does the terminal come back after a panic? The message mustn't show what's in it.
     #[cfg(debug_assertions)]
-    if std::env::var_os("PUMP_WAGON_PANIC").is_some() { app.tick(0.5); panic!("Baron von Toast") }
+    if std::env::var_os("PUMP_WAGON_PANIC").is_some() { app.tick(0.5); panic!("Comrade Turnip") }
     let t0 = Instant::now();
     let (mut old, mut title): (Option<Grid>, &str) = (None, "");
     let mut input = Vec::new();
@@ -250,18 +250,18 @@ mod shots {
         };
         match name {
             "start" | "join" | "stealth" => { let at = ["start", "join", "", "stealth"].iter().position(|n| *n == name).unwrap_or(0); a.stealth = at == 3; a.screens = vec![Screen::Start { at }] }
-            "names" | "names-edit" => { a.names = vec!["Unsupervised Moose".into(), "Baron von Toast".into(), "Moist Marigold".into(), "Soggy Zebu 47".into()]; a.screens.push(if name == "names" { Screen::Names { at: 6, edit: None } } else { Screen::Names { at: 1, edit: Some(Field::new("Baron von Toa", 40, false)) } }) }
+            "names" | "names-edit" => { a.names = vec!["Comrade Cabbage-Soup".into(), "Comrade Turnip".into(), "Comrade Radish".into(), "Comrade Zeppelin".into()]; a.screens.push(if name == "names" { Screen::Names { at: 6, edit: None } } else { Screen::Names { at: 1, edit: Some(Field::new("Baron von Toa", 40, false)) } }) }
             "over" => a.screens = vec![Screen::Over { why: "The host closed the room.".into() }],
             "opening" => a.screens = vec![Screen::Opening],
             "connecting" => live(a, Sim::with(Stage::Connecting)),
-            "pick" | "pick-own" => { live(a, Sim::with(Stage::PickName(vec![("Unsupervised Moose".into(), true), ("Baron von Toast".into(), false), ("Moist Marigold".into(), false), ("Soggy Zebu 47".into(), true)]))); a.pick = if name == "pick" { 1 } else { 4 }; a.own = Field::new("Reluctant Teapot", 40, false) }
-            "door" => live(a, Sim::with(Stage::AtTheDoor { name: "Moist Marigold".into(), code: "copper pancake 42".into() })),
+            "pick" | "pick-own" => { live(a, Sim::with(Stage::PickName(vec![("Comrade Cabbage-Soup".into(), true), ("Comrade Turnip".into(), false), ("Comrade Radish".into(), false), ("Comrade Zeppelin".into(), true)]))); a.pick = if name == "pick" { 1 } else { 4 }; a.own = Field::new("Comrade Teapot", 40, false) }
+            "door" => live(a, Sim::with(Stage::AtTheDoor { name: "Comrade Radish".into(), code: "copper pancake 42".into() })),
             "room-alone" => { let mut s = Sim::alone(); s.room.people.truncate(1); live(a, s) }
             "room-empty" => live(a, Sim::alone()),
             "room-crowd" => live(a, Sim::crowd(12, 50)),
             "room-full" => live(a, Sim::crowd(12, 5)),
             "room-odd" => live(a, Sim::odd()),
-            "room-guest" => { let mut s = Sim::busy(); s.room.host = false; s.room.knocks.clear(); s.room.people[0].host = false; s.room.people[1].host = true; let me = s.room.me.clone(); let mut l = s.room.loads[1].clone(); l.id = "o".into(); l.name = "marigold_mix_final.flac".into(); l.from = "Moist Marigold".into(); l.state = State::Offered; l.done = 0; l.to = vec![LoadTo { name: me, state: State::Offered, done: 0, speed: 0.0 }]; s.room.loads.push(l); live(a, s) }
+            "room-guest" => { let mut s = Sim::busy(); s.room.host = false; s.room.knocks.clear(); s.room.people[0].host = false; s.room.people[1].host = true; let me = s.room.me.clone(); let mut l = s.room.loads[1].clone(); l.id = "o".into(); l.name = "marigold_mix_final.flac".into(); l.from = "Comrade Radish".into(); l.state = State::Offered; l.done = 0; l.to = vec![LoadTo { name: me, state: State::Offered, done: 0, speed: 0.0 }]; s.room.loads.push(l); live(a, s) }
             _ => {
                 live(a, Sim::busy());
                 let item = |n: &str, s: u64, folder| Item { path: PathBuf::from(n), name: n.into(), folder, size: s };
@@ -270,12 +270,12 @@ mod shots {
                     "typing" => { a.typing = true; a.chat = Field::new("the goat is not in the footage, the goat is the footage", 2000, true) }
                     "chat" => a.screens.push(Screen::Chat),
                     "files" | "folder" => { let mut p = Picker::made(PathBuf::from("/home/you/Videos"), vec![item("Lake 2026", 0, true), item("Unfinished", 0, true), item("Dave falls in.mov", 512_000_000, false), item("Dave falls in again.mov", 400_000_000, false), item("Goat, both takes.mov", 1_220_000_000, false), item("notes.txt", 1200, false), item("夏休みの動画.mov", 810_000_000, false)], name == "folder"); if name == "files" { for _ in 0..2 { p.key(Key::Down, 9); } p.key(Key::Char(' '), 9); p.key(Key::Char(' '), 9); a.screens.push(Screen::Files { p, to: None }) } else { a.screens.push(Screen::Folder { p }) } }
-                    "send" => a.screens.push(Screen::Send(SendTo { items: vec![item("Dave falls in.mov", 512_000_000, false), item("Dave falls in again.mov", 400_000_000, false)], to: vec![("Baron von Toast".into(), true), ("Moist Marigold".into(), false), ("Soggy Zebu 47".into(), true)], at: 0, note: Field::new("in this order please", 200, false) })),
+                    "send" => a.screens.push(Screen::Send(SendTo { items: vec![item("Dave falls in.mov", 512_000_000, false), item("Dave falls in again.mov", 400_000_000, false)], to: vec![("Comrade Turnip".into(), true), ("Comrade Radish".into(), false), ("Comrade Zeppelin".into(), true)], at: 0, note: Field::new("in this order please", 200, false) })),
                     "take" => { let l = &mut a.room.loads[1]; l.state = State::Offered; l.done = 0; l.note = "both takes, the second one is better".into(); let id = l.id.clone(); a.screens.push(Screen::Take { id }) }
                     "ask" => a.screens.push(Screen::Ask { at: 1, f: Field::new("", 200, false) }),
                     "invite" => { let r = a.live.as_ref().map(|h| h.room.clone()); if let Some(mut r) = r.as_ref().and_then(|r| r.lock().ok()) { r.link = Link::Open; let n = r.people.len() - 1; r.people[n].id = None } a.screens.push(Screen::Invite { at: 2 }) }
                     "invite-shut" => a.screens.push(Screen::Invite { at: 0 }),
-                    "add" => a.screens.push(Screen::Add { f: Field::new("Reluctant Teapot", 40, false) }),
+                    "add" => a.screens.push(Screen::Add { f: Field::new("Comrade Teapot", 40, false) }),
                     "people" => a.screens.push(Screen::People { at: 1, edit: None }),
                     "detail" => { let id = a.room.loads[0].id.clone(); a.screens.push(Screen::Detail { id, top: 0 }) }
                     "options" => { a.room.limit = Some(20_000_000); a.screens.push(Screen::Options { at: 0, edit: None }) }
