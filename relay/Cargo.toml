@@ -1,0 +1,16 @@
+[package]
+name = "hole-relay"
+description = "Where File Hole rooms meet. It passes sealed messages on and can't read them."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+mio = { version = "=1.2.6", features = ["net", "os-poll"] }
+tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
+serde_json = "=1.0.157"
+hmac = "=0.13.0"
+sha2 = "=0.11.3"
+getrandom = "=0.4.4"
+base64 = "=0.23.1"

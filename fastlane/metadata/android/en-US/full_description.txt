@@ -1,0 +1,14 @@
+Open a room, send your friends the link, and files go straight from one device to the other. When you close it, it's gone. There's no server, no account and no upload.
+
+* Files and whole folders, to one person or several at once
+* Encrypted between the people in the room, with keys meant to hold up against future quantum computers too
+* You decide who gets in: they read you a code, and you pick it out of four
+* Every piece is checked when it arrives, and it carries on if someone drops out
+* Chat, asking for a file, pausing, and a speed limit
+* No logs and no history. What you accept goes to Downloads
+
+The same rooms work on Windows, Linux and macOS.
+
+To find each other, both devices go to a public torrent tracker and a STUN server. They see that two internet addresses met, but no names, files or keys. People you connect to directly can see your internet address. You can go to the tracker through Tor with Orbot, or hide your address with a relay.
+
+It comes as it is, with no warranty. This is an alpha: don't bet anyone's safety on it.

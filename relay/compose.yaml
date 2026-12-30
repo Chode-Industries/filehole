@@ -1,0 +1,21 @@
+# RELAY_NAME=relay.example.com docker compose up -d --build
+# On the server's own network: through Docker's, some visitors would all seem to come from one inside address. Needs Linux.
+services:
+  relay:
+    build: { context: .., dockerfile: relay/Dockerfile }
+    command: ["--listen", "127.0.0.1:8787", "--behind-proxy", "--stun", "0.0.0.0:3478"]
+    network_mode: host
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ulimits: { nofile: 65536 }
+    logging: { driver: none }
+    restart: unless-stopped
+  caddy:
+    image: caddy:2
+    command: caddy reverse-proxy --from ${RELAY_NAME:?say which name points to this server} --to 127.0.0.1:8787
+    network_mode: host
+    volumes: ["certificates:/data"]
+    logging: { driver: none }
+    restart: unless-stopped
+volumes: { certificates: }

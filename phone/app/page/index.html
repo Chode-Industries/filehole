@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>File Hole</title>
+<style>
+:root{color-scheme:dark;--bg:#15171A;--card:#1E2125;--press:#2B2F35;--line:#33383F;--ink:#E9E4DA;--soft:#A3A09A;--flow:#FF6B1A;--need:#FFC24B;--fine:#9AD16B}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif;overflow-wrap:anywhere}
+#app{max-width:640px;margin:0 auto;padding:16px 16px 32px}
+h1{font-size:26px;font-weight:600;margin:0;line-height:1.2}h2{font-size:18px;font-weight:600;margin:0}p{margin:6px 0 0}
+.soft{color:var(--soft)}.small{font-size:14px}.need{color:var(--need)}.fine{color:var(--fine)}.flow{color:var(--flow)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:12px}.card.need-you{border-color:var(--need)}
+.row{display:flex;align-items:center;gap:10px}.row+.row{margin-top:8px}.grow{flex:1;min-width:0}.wrap{flex-wrap:wrap}.gap{margin-top:12px}.end{text-align:right}
+button{font:inherit;color:var(--ink);background:var(--press);border:0;border-radius:10px;min-height:48px;padding:10px 16px}
+button:active{filter:brightness(1.25)}button.main{background:var(--flow);color:#15171A;font-weight:600}button.quiet{background:none;color:var(--soft);padding:10px 8px}button:disabled{opacity:.45}button.little{min-height:44px;padding:8px 12px;font-size:14px}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+input[type=text]{font:inherit;color:var(--ink);background:#0F1113;border:1px solid var(--line);border-radius:10px;min-height:48px;padding:10px 12px;width:100%}input::placeholder{color:#86857F}
+.switch{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:none;padding:8px 0}
+.switch i{flex:none;width:44px;height:26px;border-radius:13px;background:var(--press);border:1px solid var(--line);position:relative}.switch i::after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:9px;background:var(--ink);transition:left .12s}
+.switch[aria-checked=true] i{background:var(--flow);border-color:var(--flow)}.switch[aria-checked=true] i::after{left:21px}
+.bar{height:5px;border-radius:3px;background:var(--press);margin:12px 0 8px;overflow:hidden}.bar b{display:block;height:100%;background:var(--flow)}
+.dot{flex:none;width:10px;height:10px;border-radius:5px;border:2px solid var(--soft)}.dot.on{background:var(--fine);border-color:var(--fine)}
+.code{font-size:30px;font-weight:600;text-align:center;padding:24px 8px;border:1px solid var(--flow);border-radius:14px;margin:16px 0;background:var(--card)}
+.name{font-weight:600}.logo{width:48px;height:48px;flex:none}summary{padding:12px 0;min-height:48px;color:var(--soft)}
+.top{display:flex;align-items:center;gap:10px;margin-bottom:12px}.line{border-top:1px solid var(--line);margin:14px 0}
+#sheet{position:fixed;inset:0;background:#000A;display:flex;align-items:flex-end;justify-content:center}#sheet[hidden]{display:none}
+#sheet>div{background:var(--card);width:100%;max-width:640px;max-height:90%;overflow:auto;border-radius:18px 18px 0 0;padding:20px 16px 24px}
+#say{position:fixed;left:16px;right:16px;top:12px;pointer-events:none;box-shadow:0 4px 20px #0008;margin:auto;max-width:480px;background:var(--ink);color:#15171A;border-radius:12px;padding:12px 16px;text-align:center}#say:empty{display:none}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<main id="app"></main><div id="sheet" hidden role="dialog" aria-modal="true"></div><div id="say" role="status"></div>
+<script>
+'use strict'
+// The whole screen. It knows nothing the app or the engine didn't tell it, and nothing here can reach the network.
+// Words from other people only ever become text, never HTML.
+const $ = id => document.getElementById(id)
+const h = (tag, a, ...kids) => { const e = document.createElement(tag); for (const k in a || {}) if (a[k] !== false && a[k] != null) e.setAttribute(k, a[k] === true ? '' : a[k]); for (const c of kids.flat(9)) if (c != null && c !== false) e.append(c.nodeType ? c : String(c)); return e }
+// Changes only what's different, so a finger on a button stays on that button while numbers move.
+const morph = (old, now) => {
+  const a = [...old.childNodes], b = [...now.childNodes]
+  b.forEach((n, i) => {
+    const o = a[i]
+    if (!o) old.append(n)
+    else if (o.nodeType !== n.nodeType || o.nodeName !== n.nodeName || o.dataset?.k !== n.dataset?.k) o.replaceWith(n)
+    else if (n.nodeType === 3) { if (o.data !== n.data) o.data = n.data }
+    else { for (const { name } of [...o.attributes]) if (!n.hasAttribute(name) && !(name === 'open')) o.removeAttribute(name); for (const { name, value } of n.attributes) if (o.getAttribute(name) !== value) o.setAttribute(name, value); morph(o, n) }
+  })
+  a.slice(b.length).forEach(n => n.remove())
+}
+const tell = o => window.phone && window.phone.go(JSON.stringify(o)), act = (c, o) => tell({ c, ...o })
+const size = n => n < 1000 ? n + ' bytes' : (([v, u]) => (v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : v.toFixed(0)) + ' ' + u)([[1e12, 'TB'], [1e9, 'GB'], [1e6, 'MB'], [1e3, 'KB']].filter(([k]) => n >= k).map(([k, u]) => [n / k, u])[0])
+const time = s => s < 60 ? 'under a minute left' : s < 3600 ? Math.round(s / 60) + ' min left' : (s / 3600).toFixed(1) + ' h left'
+const btn = (words, does, arg, cls) => h('button', { type: 'button', 'data-do': does, 'data-arg': arg == null ? null : JSON.stringify(arg), class: cls }, words)
+const flip = (words, does, on, arg) => h('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': String(!!on), 'data-do': does, 'data-arg': arg == null ? null : JSON.stringify(arg) }, h('i'), h('span', {}, words))
+// Pressing goes to the next one. In bytes a second.
+const LIMITS = [['Off', null], ['5 MB/s', 5e6], ['1 MB/s', 1e6], ['200 KB/s', 2e5]]
+const S = { limit: 0, asking: null, at: 'start', names: [], room: null, tor: false, hide: false, copying: null, ready: null, to: {}, saved: {}, over: null }
+const RISK = 'By Chode Industries. Use it at your own risk: it comes as it is, with no warranty, and nobody who made it is responsible for what you send or receive, or for any loss or damage.'
+
+let hush
+const say = s => { $('say').textContent = s; clearTimeout(hush); hush = setTimeout(() => { $('say').textContent = '' }, 5000) }
+const field = (id, hint, more) => h('input', { type: 'text', id, 'data-k': id, placeholder: hint, 'aria-label': hint, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', ...more })
+
+const screens = {
+  start: () => [
+    h('div', { class: 'top' }, logo(), h('h1', {}, 'File Hole')), h('p', { class: 'soft' }, 'A room for passing files straight between devices. It’s gone when you close it.'),
+    h('div', { class: 'card' }, h('h2', {}, 'Open a room'), h('p', { class: 'soft' }, 'It runs on this phone. You get a link for each person you invite.'), h('div', { class: 'gap' }, btn('Open a room', 'names', null, 'main'))),
+    h('div', { class: 'card' }, h('h2', {}, 'Join with a link'), h('div', { class: 'gap' }, field('link', 'Paste the link here', { 'data-go': 'join' })), h('div', { class: 'row gap' }, btn('Join', 'join', null, 'main'), btn('Paste', 'paste'))),
+    h('details', {}, h('summary', {}, 'Privacy'),
+      flip('Find each other through Tor', 'tor', S.tor), h('p', { class: 'soft small' }, 'The trackers that introduce you don’t see your address. Needs the Orbot app running. The files still go straight across.'),
+      h('div', { class: 'line' }), flip('Hide my address from the others', 'hide', S.hide), h('p', { class: 'soft small' }, 'Everything goes through a relay, which is slower. If you open the room, type the relay’s address.'), S.hide && h('div', { class: 'gap' }, field('relay', 'https://relay.example'))),
+    h('p', { class: 'soft small gap' }, RISK)],
+  names: () => [
+    h('h1', {}, 'Who’s it for?'), h('p', { class: 'soft' }, 'The names are made up, so no real one is needed. Change them if you like, and tell each person which is theirs.'),
+    h('div', { class: 'card' }, S.names.map((n, i) => h('div', { class: 'row', 'data-k': n.k }, h('div', { class: 'grow' }, field('name' + n.k, i ? 'Their name' : 'Your name', { value: n.v })), btn('Another', 'another', n.k, 'little'), i ? S.names.length > 2 && btn('Remove', 'unname', n.k, 'little') : h('span', { class: 'soft small' }, 'you'))),
+      h('div', { class: 'gap' }, btn('+ Add someone', 'addname'))),
+    h('div', { class: 'row gap' }, btn('Open the room', 'open', null, 'main'), btn('Back', 'start'))],
+  wait: () => [h('h1', {}, S.joining ? 'Finding the room…' : 'Opening the room…'), h('p', { class: 'soft' }, 'This can take half a minute.'), h('div', { class: 'gap' }, btn('Cancel', 'leave'))],
+  pick: () => [h('h1', {}, 'Which one are you?'), h('p', { class: 'soft' }, 'The person who invited you said which name is yours.'), h('div', { class: 'card' }, S.room.stage.names.map(([n, taken]) => h('div', { class: 'row' }, h('button', { type: 'button', class: 'grow', 'data-do': 'pick', 'data-arg': JSON.stringify(n), disabled: taken }, n + (taken ? ' (already here)' : ''))))), h('div', { class: 'gap' }, btn('Leave', 'leave'))],
+  door: () => [h('h1', {}, 'You’re at the door'), h('p', { class: 'soft' }, `Tell the person who invited you that you see this, ${S.room.stage.name}. Say it out loud if you can. They pick it out of four.`), h('div', { class: 'code' }, S.room.stage.code), btn('Leave', 'leave')],
+  over: () => [h('h1', {}, 'The room is over'), h('p', { class: 'soft' }, S.over || ''), S.exporting ? h('p', { class: 'need' }, 'Still copying your files to Downloads. Keep the app open.') : h('p', { class: 'soft' }, 'The names, the chat and the link are gone. The files you saved are in Downloads.'), h('div', { class: 'row gap' }, btn('Start again', 'start', null, 'main'), btn('Open Downloads', 'downloads'))],
+  inside: () => { const r = S.room, here = r.people.filter(p => p.here); return [
+    h('div', { class: 'top' }, h('div', { class: 'grow' }, h('h1', {}, 'File Hole'), h('div', { class: 'soft small' }, `You’re ${r.me} · ${here.length} here` + (r.allDirect && here.length > 1 ? ' · all direct' : ''))), btn(r.host ? 'End the room' : 'Leave', 'askleave')),
+    r.closing != null && h('div', { class: 'card need-you' }, h('h2', {}, 'Everything’s done'), h('p', {}, `The room closes in ${r.closing} s.`), h('div', { class: 'gap' }, btn('Keep it open', 'whendone', false))),
+    r.knocks.map(k => h('div', { class: 'card need-you', 'data-k': 'k' + k.key }, h('h2', {}, k.name + ' is at the door'), h('p', { class: 'soft' }, 'Call them, or ask some way other than where you sent the link: which of these do they see?'), h('div', { class: 'row wrap gap' }, k.codes.map(c => btn(c, 'letin', [k.key, c])), btn('None of these', 'turnaway', k.key, 'need')))),
+    r.asks.map(a => h('div', { class: a.mine ? 'card' : 'card need-you', 'data-k': 'a' + a.id }, a.mine ? h('p', {}, a.refused ? `${a.who} said no.` : `You asked ${a.who} for something.`) : h('h2', {}, a.who + ' is asking you for a file'), a.note && h('p', {}, '“' + a.note + '”'), !a.mine && h('div', { class: 'row gap' }, btn('Send files', 'files', null, 'main'), btn('No', 'refuseask', a.id)))),
+    h('div', { class: 'row wrap gap' }, btn('Send files', 'files', null, 'main'), btn('Send a folder', 'folder'), btn('Ask for a file', 'ask')),
+    S.copying && h('div', { class: 'card' }, h('p', {}, `Getting it ready: ${size(S.copying.done)}`), h('div', { class: 'gap' }, btn('Stop', 'drop'))),
+    r.loads.length ? r.loads.map(load) : h('p', { class: 'soft gap' }, 'Nothing has been sent yet.'),
+    h('div', { class: 'card', 'data-k': 'people' }, h('h2', {}, 'People'),
+      r.host && h('div', { class: 'row' }, h('span', { class: 'grow ' + (r.link === 'Open' ? 'fine' : r.link === 'Failed' ? 'need' : 'soft') }, { Open: 'The link is open', Shut: 'The link is shut', Opening: 'Opening the link…', Failed: r.linkError }[r.link]), r.link === 'Open' ? btn('Shut it', 'shut', null, 'little') : r.link !== 'Opening' && btn('Open it', 'openlink', null, 'little')),
+      r.people.map(p => h('div', { 'data-k': 'p' + p.name }, h('div', { class: 'row gap' }, h('span', { class: p.here ? 'dot on' : 'dot', role: 'img', 'aria-label': p.here ? 'here' : 'not here' }), h('span', { class: p.here ? 'grow' : 'grow soft' }, p.name), p.me ? h('span', { class: 'soft small' }, 'you') : r.host ? btn('Remove', 'askremove', p.name, 'little') : p.host && h('span', { class: 'soft small' }, 'opened it')),
+        r.host && !p.me && !p.here && h('div', { class: 'row' }, btn('Share link', 'share', p.name, 'little main'), btn('Copy link', 'copy', p.name, 'little')))),
+      r.host && h('div', { class: 'row gap' }, h('div', { class: 'grow' }, field('newcomer', 'Add someone', { 'data-go': 'add' })), btn('Add', 'add')),
+      r.host && h('div', { class: 'gap' }, flip('Check codes at the door', 'checking', r.checking))),
+    h('div', { class: 'card', 'data-k': 'chat' }, h('h2', {}, 'Chat'), r.chat.length ? r.chat.slice(-60).map(([who, me, t]) => h('p', {}, h('span', { class: 'soft small' }, me ? 'You' : who), h('br'), t)) : h('p', { class: 'soft small' }, 'It’s never saved.'), h('div', { class: 'row gap' }, h('div', { class: 'grow' }, field('words', 'Say something', { 'data-go': 'words', autocapitalize: 'sentences', maxlength: 2000 })), btn('Send', 'words'))),
+    h('div', { class: 'card', 'data-k': 'done' }, h('div', { class: 'row' }, h('span', { class: 'grow' }, 'Speed limit'), btn(LIMITS[S.limit][0], 'limit', null, 'little')), flip('Close when everything has arrived', 'whendone', r.whenDone))] },
+}
+const load = l => {
+  const part = l.size ? Math.min(1, l.done / l.size) : 0, moving = ['Moving', 'Paused', 'Checking', 'Waiting', 'Saving'].includes(l.state), saved = S.saved[l.id], many = l.to.length > 1 && !l.in
+  const about = { Offered: '', Asked: 'Waiting for them to say yes', Checking: 'Checking', Moving: [Math.floor(part * 100) + '%', l.speed && size(l.speed) + '/s', l.left != null && time(l.left)].filter(Boolean).join(' · '), Paused: 'Paused at ' + Math.floor(part * 100) + '%', Waiting: 'Waiting for someone who has it', Saving: 'Finishing', Done: l.in ? saved ? saved.ok ? 'In Downloads, every piece checked' : saved.why : 'Every piece checked. Copying to Downloads…' : 'They have it', Refused: l.in ? 'You said no' : 'They said no', Stopped: 'Stopped', Failed: l.trouble || 'It didn’t work' }[l.state]
+  return h('div', { class: l.in && l.state === 'Offered' ? 'card need-you' : 'card', 'data-k': 'l' + l.id },
+    h('div', { class: 'row' }, h('span', { class: (l.in ? 'fine' : 'flow') + ' name', 'aria-label': l.in ? 'coming in' : 'going out' }, l.in ? '↓' : '↑'), h('span', { class: 'grow name' }, l.name), h('span', { class: 'soft small' }, size(l.size))),
+    h('p', { class: 'soft small' }, (l.in ? 'from ' + l.from : 'to ' + l.to.map(t => t.name).join(', ')) + (l.count > 1 ? `, ${l.count} files` : '')), l.note && h('p', {}, '“' + l.note + '”'),
+    moving && h('div', { class: 'bar', role: 'progressbar', 'aria-valuenow': Math.floor(part * 100) }, h('b', { style: `width:${(part * 100).toFixed(1)}%` })),
+    about && h('p', { class: 'small ' + (l.state === 'Done' && !(saved && !saved.ok) ? 'fine' : ['Failed', 'Waiting'].includes(l.state) || saved && !saved.ok ? 'need' : 'soft') }, about),
+    many && l.to.map(t => h('div', { class: 'row small soft' }, h('span', { class: 'grow' }, t.name), { Done: 'has it', Refused: 'said no', Asked: 'hasn’t answered', Moving: Math.floor(100 * t.done / (l.size || 1)) + '%' }[t.state] || t.state.toLowerCase())),
+    h('div', { class: 'row wrap gap' }, l.in && l.state === 'Offered' ? [btn('Save it', 'accept', l.id, 'main'), btn('No thanks', 'refuse', l.id)] : [
+      l.in && ['Moving', 'Paused'].includes(l.state) && btn(l.state === 'Paused' ? 'Carry on' : 'Pause', 'pause', [l.id, l.state !== 'Paused']), l.state === 'Done' && l.in && saved?.ok && btn('Open Downloads', 'downloads'), l.state === 'Done' && l.in && saved && !saved.ok && btn('Try again', 'retry', l.id),
+      moving || l.state === 'Asked' ? btn('Stop', 'stop', l.id) : (l.state !== 'Done' || !l.in || saved?.ok) && btn('Remove', 'stop', l.id, 'quiet')]))
+}
+const logo = () => { const i = h('img', { class: 'logo', alt: '', src: 'LOGO' }); return i }
+
+const draw = () => { const s = S.at === 'room' ? { connecting: 'wait', names: 'pick', door: 'door', inside: 'inside', over: 'over' }[S.room?.stage.at || 'connecting'] : S.at; const t = h('main'); t.append(...screens[s]().flat(9).filter(x => x && x.nodeType)); const a = $('app'); if (a.dataset.s !== s) { a.replaceChildren(...t.childNodes); a.dataset.s = s; scrollTo(0, 0) } else morph(a, t) }
+const sheet = (...k) => { if (k.length) $('sheet').replaceChildren(h('div', {}, ...k)); $('sheet').hidden = !k.length }
+const chooser = () => { const r = S.ready, others = S.room.people.filter(p => !p.me)
+  if (!others.length) { say('There’s nobody to send it to yet. Add someone first.'); return does.drop() }
+  if (!Object.keys(S.to).length) for (const p of others) S.to[p.name] = p.here || others.length === 1
+  const note = $('note')?.value || ''
+  sheet(h('h2', {}, 'Send ' + r.name), h('p', { class: 'soft' }, size(r.size) + (r.count > 1 ? `, ${r.count} files` : '')), h('div', { class: 'gap' }, others.map(p => flip(p.name + (p.here ? '' : ' (not here yet)'), 'to', S.to[p.name], p.name))), h('div', { class: 'gap' }, field('note', 'Add a note', { value: note, maxlength: 500, autocapitalize: 'sentences' })), h('div', { class: 'row gap' }, btn('Send', 'send', null, 'main'), btn('Cancel', 'drop'))) }
+const value = id => $(id)?.value.trim() || ''
+let made = 0
+const name = v => ({ k: ++made, v }), taken = () => S.names.map(n => value('name' + n.k) || n.v)
+const wantName = k => act('name', { n: k, taken: taken() })
+
+const does = {
+  start: () => { S.at = 'start'; S.room = S.ready = S.copying = S.over = null; S.saved = {}; S.to = {}; S.limit = 0; S.asking = null; act('fresh') },
+  names: () => { S.at = 'names'; S.names = [name(''), name('')]; S.names.forEach(n => wantName(n.k)) },
+  another: k => wantName(k), unname: k => { S.names = S.names.filter(n => n.k !== k) }, addname: () => { const n = name(''); S.names.push(n); wantName(n.k) },
+  tor: () => { S.tor = !S.tor }, hide: () => { S.hide = !S.hide },
+  open: () => { const n = S.names.map(n => value('name' + n.k)), low = new Set(n.map(x => x.toLowerCase()))
+    if (n.some(x => !x)) return say('Everyone needs a name.'); if (low.size < n.length) return say('Two people have the same name.')
+    if (S.hide && !S.relay) return say('To hide your address, the room has to meet on a relay. Type its address under Privacy.')
+    S.joining = false; act('start', { link: '', me: n[0], others: n.slice(1), relay: S.hide ? S.relay : '', hide: S.hide, tor: S.tor }); S.at = 'room'; S.room = null },
+  join: () => { const link = value('link').split(/[\s<>"'“”]+/).find(w => /^(filehole:|https?:\/\/)/.test(w) && w.includes('#k='))
+    if (!link) return say('That isn’t a room link. It starts with filehole: and comes from the person who opened the room.')
+    S.joining = true; act('start', { link: link.replace(/[.,)!]+$/, ''), hide: S.hide, tor: S.tor }); S.at = 'room'; S.room = null },
+  paste: () => act('paste'), pick: n => act('pick', { name: n }), leave: () => { sheet(); act(S.room?.host ? 'end' : 'leave'); if (!S.room || S.room.stage.at !== 'inside') does.start() },
+  askleave: () => { const busy = S.room.loads.some(l => ['Moving', 'Checking', 'Saving'].includes(l.state)); sheet(h('h2', {}, S.room.host ? 'End the room for everyone?' : 'Leave the room?'), h('p', { class: 'soft' }, (busy ? 'Something is still moving, and it stops here. ' : '') + (S.room.host ? 'The room runs on this phone, so it’s over for all of you.' : 'The others carry on.')), h('div', { class: 'row gap' }, btn(S.room.host ? 'End it' : 'Leave', 'leave', null, 'main'), btn('Stay', 'shutsheet'))) },
+  askremove: n => sheet(h('h2', {}, `Remove ${n}?`), h('p', { class: 'soft' }, 'Their link stops working, and they’re out of the room.'), h('div', { class: 'row gap' }, btn('Remove', 'remove', n, 'main'), btn('Cancel', 'shutsheet'))), remove: n => { sheet(); act('remove', { name: n }) }, shutsheet: () => sheet(),
+  limit: () => { S.limit = (S.limit + 1) % LIMITS.length; act('limit', { n: LIMITS[S.limit][1] }) },
+  ask: who => { const others = S.room.people.filter(p => !p.me && p.here); if (!others.length) return say('There’s nobody here to ask yet.'); S.asking = who || (others.length === 1 ? others[0].name : S.asking); const note = $('want')?.value || ''; sheet(h('h2', {}, 'Ask for a file'), h('div', { class: 'gap' }, others.map(p => flip(p.name, 'ask', S.asking === p.name, p.name))), h('div', { class: 'gap' }, field('want', 'What would you like?', { value: note, maxlength: 300, autocapitalize: 'sentences' })), h('div', { class: 'row gap' }, btn('Ask', 'askfor', null, 'main'), btn('Cancel', 'shutsheet'))) },
+  askfor: () => { if (!S.asking) return say('Choose who to ask.'); act('ask', { from: S.asking, note: value('want') }); S.asking = null; sheet() },
+  letin: ([key, code]) => act('letin', { key, code }), turnaway: key => act('turnaway', { key }), refuseask: id => act('refuseask', { id }), files: () => act('files'), folder: () => act('folder'), downloads: () => act('downloads'),
+  to: n => { S.to[n] = !S.to[n]; chooser() }, send: () => { const to = Object.keys(S.to).filter(n => S.to[n]); if (!to.length) return say('Choose at least one person.'); act('send', { ready: S.ready.id, to, note: value('note') }); S.ready = null; S.to = {}; sheet() },
+  drop: () => { act('drop'); S.ready = S.copying = null; S.to = {}; sheet() }, accept: id => act('accept', { id, size: S.room.loads.find(l => l.id === id)?.size || 0 }), retry: id => { delete S.saved[id]; act('retry', { id }) }, refuse: id => act('refuse', { id }), stop: id => act('stop', { id }), pause: ([id, on]) => act('pause', { id, on }),
+  shut: () => act('shut'), openlink: () => act('open'), share: n => act('link', { name: n, share: true }), copy: n => act('link', { name: n, share: false }), checking: () => act('checking', { on: !S.room.checking }), whendone: v => act('whendone', { on: v ?? !S.room.whenDone }),
+  add: () => { const n = value('newcomer'); if (!n) return; act('add', { name: n }); $('newcomer').value = '' }, words: () => { const t = value('words'); if (!t) return; act('say', { text: t }); $('words').value = '' },
+}
+const hears = {
+  name: m => { const n = S.names.find(n => n.k === m.n); if (n) { n.v = m.name; draw(); const i = $('name' + n.k); if (i) i.value = m.name } },
+  room: m => { if (S.at !== 'room') return; if (m.notice && m.notice[0] !== S.noticed) { S.noticed = m.notice[0]; say(m.notice[1]) } if (m.stage.at === 'over') { if (S.over == null) $('say').textContent = ''; S.over = m.stage.why; S.ready = null; sheet() } S.room = m },
+  failed: m => { S.at = S.joining ? 'start' : 'names'; say(m.why) }, ended: () => { if (S.at === 'room' && S.room?.stage.at !== 'over') { S.over = 'It stopped by itself. Use the link again to get back in.'; S.at = 'over'; sheet() } },
+  came: m => say(m.name + ' is in.'), left: m => say(m.name + ' left.'), trouble: m => say(m.why), say: m => say(m.text), copied: m => say(`${m.name}’s link is copied. It’s only for them.`),
+  pasted: m => { if ($('link')) $('link').value = m.text }, tapped: m => { if (S.at === 'room' && !S.over) return say('You’re in a room. Leave it first, then use the new link.'); if (S.at !== 'start') does.start(); draw(); $('link').value = m.link; say('Press Join to go in.') },
+  copying: m => { S.copying = m }, ready: m => { S.copying = null; S.ready = m; S.to = {}; if (S.room?.stage.at === 'inside') chooser() }, notready: m => { S.copying = null; if (m.why) say(m.why) },
+  saved: m => { S.saved[m.id] = m; if (!m.ok) say(m.why) }, exporting: m => { S.exporting = m.on },
+}
+// A llama hums when someone's at the door. Made here from two plain waves, no recording.
+let ears = null
+document.addEventListener('pointerup', () => { try { ears ??= new AudioContext(); if (ears.state === 'suspended') ears.resume().catch(() => {}) } catch {} })
+const hum = (at, from, to, long, loud) => {
+  const out = ears.createGain(), low = ears.createBiquadFilter()
+  out.gain.setValueAtTime(1e-4, at); out.gain.exponentialRampToValueAtTime(loud, at + 0.07); out.gain.setValueAtTime(loud, at + long * 0.6); out.gain.exponentialRampToValueAtTime(1e-4, at + long)
+  low.type = 'lowpass'; low.frequency.setValueAtTime(420, at); low.frequency.linearRampToValueAtTime(720, at + long * 0.4); low.frequency.linearRampToValueAtTime(360, at + long)
+  for (const [type, times, much] of [['sawtooth', 1, 0.5], ['triangle', 1.004, 0.8]]) { const o = ears.createOscillator(), g = ears.createGain(); o.type = type; g.gain.value = much; o.frequency.setValueAtTime(from * times, at); o.frequency.exponentialRampToValueAtTime(to * times, at + long * 0.55); o.connect(g).connect(low); o.start(at); o.stop(at + long + 0.05) }
+  low.connect(out).connect(ears.destination)
+}
+hears.knock = () => { if (S.hide || ears?.state !== 'running') return; const t = ears.currentTime + 0.03; hum(t, 165, 208, 0.34, 0.16); hum(t + 0.42, 196, 262, 0.55, 0.18) }
+window.on = m => { hears[m.e]?.(m); draw() }
+// The back button. True: the page dealt with it.
+window.back = () => { if (!$('sheet').hidden) { S.ready ? does.drop() : sheet(); draw(); return true } if (S.at === 'names') { does.start(); draw(); return true } if (S.at === 'room' && S.room?.stage.at === 'inside') { does.askleave(); return true } if (S.at === 'room' && S.room?.stage.at !== 'over') { does.leave(); draw(); return true } return false }
+document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (!b) return; does[b.dataset.do](b.dataset.arg == null ? undefined : JSON.parse(b.dataset.arg)); draw() })
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset.go) { does[e.target.dataset.go](); draw() } })
+document.addEventListener('input', e => { if (e.target.id === 'relay') S.relay = e.target.value.trim(); const n = S.names.find(n => 'name' + n.k === e.target.id); if (n) n.v = e.target.value })
+draw(); act('ready')
+</script></body></html>

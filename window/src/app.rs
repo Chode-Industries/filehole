@@ -1,0 +1,571 @@
+use crate::skin::{self, Hot, Mode, Show, Skin};
+use crate::{demo, hum, look::*};
+use eframe::egui::{self, Align, Color32, Key, Layout, RichText, ScrollArea, TextEdit, Ui};
+use hole_core::*;
+use std::path::PathBuf;
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::time::{Duration, Instant};
+
+pub fn find_link(s: &str) -> Option<String> {
+    s.split(|c: char| c.is_whitespace() || "<>\"'“”".contains(c)).find(|w| ["filehole:", "https://", "http://"].iter().any(|p| w.starts_with(p)) && w.contains("#k=")).map(|w| w.trim_end_matches(['.', ',', ')', '!']).to_string())
+}
+
+/// What came back from the system's own windows.
+enum Picked { Send(Vec<PathBuf>), Folder(PathBuf), Skin(PathBuf) }
+struct Sending { paths: Vec<PathBuf>, to: Vec<(String, bool)>, note: String }
+#[derive(PartialEq)]
+enum Front { Start, Names }
+
+/// The skin that's on, and its picture on the screen.
+struct Deck { skin: Skin, bytes: Vec<u8>, picture: Option<egui::TextureHandle> }
+
+pub struct App {
+    front: Front, link: String, names: Vec<String>, tor: bool, hide: bool, relay: String,
+    live: Option<Handle>, starting: Option<Receiver<Result<Handle, String>>>, room: Room,
+    say: Option<(Instant, String)>, noticed: u64,
+    draft: String, newcomer: String, sending: Option<Sending>, folder: PathBuf, straight: bool,
+    picks: (Sender<Picked>, Receiver<Picked>), picking: bool,
+    asked_to_close: bool, leaving: Option<Instant>, finished: bool, demo: bool,
+    deck: Option<Deck>, favourites: Vec<Vec<u8>>, covers: Vec<Option<egui::TextureHandle>>, shelf: bool, volume: f32, speeds: Vec<f32>, ticked: Instant, tick: usize, dice: usize,
+    stealth: bool, blank: bool, esc: Option<Instant>, asking: Option<(Option<String>, String)>,
+}
+
+impl App {
+    pub fn new(link: Option<String>, demo: Option<String>) -> App {
+        let mut a = App {
+            front: Front::Start, link: link.unwrap_or_default(), names: vec![], tor: false, hide: false, relay: String::new(), live: None, starting: None, room: Room::default(),
+            say: None, noticed: 0, draft: String::new(), newcomer: String::new(), sending: None, folder: downloads(), straight: false,
+            picks: channel(), picking: false, asked_to_close: false, leaving: None, finished: false, demo: false,
+            deck: None, favourites: vec![], covers: vec![], shelf: false, volume: 1.0, speeds: vec![], ticked: Instant::now(), tick: 0, dice: std::process::id() as usize, stealth: false, blank: false, esc: None, asking: None,
+        };
+        if demo.is_none() { a.favourites = skin::favourites(); a.covers = vec![None; a.favourites.len()]; if let Some(b) = skin::last() { a.dress(b, false) } }
+        if let Some(d) = demo {
+            a.demo = true;
+            match d.as_str() { "start" => {} "skins" => a.shelf = true, "names" => a.fresh_names(), d => a.room = demo::room(d) }
+            a.folder = "/home/you/Downloads".into();
+        }
+        a
+    }
+
+    /// Nothing that makes a sound, a picture or a mark on the disk.
+    fn quiet(&self) -> bool { self.stealth || self.room.stealth }
+    fn dress(&mut self, bytes: Vec<u8>, remember: bool) {
+        match skin::read(&bytes) {
+            Some(skin) => { if remember && !self.demo && !self.quiet() { skin::wear(Some(&bytes)) } self.deck = Some(Deck { skin, bytes, picture: None }) }
+            None => self.tell("That file isn’t a classic skin, or it breaks a safety rule."),
+        }
+    }
+    fn undress(&mut self) { self.deck = None; if !self.demo && !self.quiet() { skin::wear(None) } }
+    fn starred(&self) -> Option<usize> { let d = self.deck.as_ref()?; self.favourites.iter().position(|f| *f == d.bytes) }
+    /// The next favourite, `by` further on.
+    fn turn(&mut self, by: usize) {
+        let n = self.favourites.len();
+        if n == 0 { return self.tell("Star a few skins first, and this goes through them.") }
+        let at = self.starred().map_or(0, |k| (k + by) % n);
+        self.dress(self.favourites[at].clone(), true);
+    }
+
+    fn inside(&self) -> bool { self.live.is_some() || (self.demo && self.room.stage_is_inside()) }
+    fn act(&self, d: Do) { if let Some(h) = &self.live { let _ = h.act.send(d); } }
+    fn tell(&mut self, s: impl Into<String>) { self.say = Some((Instant::now(), s.into())) }
+    fn fresh_names(&mut self) { let me = random_name(&[]); let other = random_name(std::slice::from_ref(&me)); self.names = vec![me, other]; self.front = Front::Names }
+
+    fn start(&mut self, how: Start, after: Vec<Do>) {
+        let (tx, rx) = channel();
+        self.starting = Some(rx);
+        std::thread::spawn(move || {
+            let r = start(how);
+            if let Ok(h) = &r { for d in after { let _ = h.act.send(d); } }
+            if let Err(gone) = tx.send(r) { if let Ok(h) = gone.0 { let _ = h.act.send(Do::Leave); } }
+        });
+    }
+    fn join(&mut self) {
+        match find_link(&self.link) { Some(link) => self.start(Start::Join { link, hiding: self.hide, tor: self.tor }, if self.stealth { vec![Do::Padding(true)] } else { vec![] }), None => self.tell("That isn’t a room link. It starts with filehole: and comes from the person who opened the room.") }
+    }
+    fn open(&mut self) {
+        let names: Vec<String> = self.names.iter().map(|n| n.trim().to_string()).collect();
+        if names.iter().any(|n| n.is_empty()) { return self.tell("Everyone needs a name. Take the empty ones out, or press the dice.") }
+        let mut low: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect(); low.sort(); low.dedup();
+        if low.len() < names.len() { return self.tell("Two people have the same name.") }
+        let through = if self.hide { if self.relay.trim().is_empty() { return self.tell("To hide your address, the room has to meet somewhere else. Type a relay’s address on the first screen, or turn hiding off.") } Through::Relay(self.relay.trim().into()) } else { Through::Here };
+        self.start(Start::Host { me: names[0].clone(), people: names[1..].to_vec(), hiding: self.hide, stealth: self.stealth, through, tor: self.tor }, vec![Do::OpenLink]);
+    }
+
+    /// The system's own window for picking files. Not on this thread, which has a picture to draw.
+    fn pick(&mut self, ctx: &egui::Context, what: &'static str) {
+        if self.picking { return }
+        self.picking = true;
+        let (tx, ctx, at) = (self.picks.0.clone(), ctx.clone(), self.folder.clone());
+        let ask = move || {
+            let r = match what {
+                "files" => rfd::FileDialog::new().set_title("Send files").pick_files().map(Picked::Send),
+                "folder" => rfd::FileDialog::new().set_title("Send a folder").pick_folders().map(Picked::Send),
+                "skin" => rfd::FileDialog::new().set_title("Open a skin").add_filter("Classic skins", &["wsz", "zip"]).pick_file().map(Picked::Skin),
+                _ => rfd::FileDialog::new().set_title("Save in").set_directory(at).pick_folder().map(Picked::Folder),
+            };
+            let _ = tx.send(r.unwrap_or(Picked::Send(vec![])));
+            ctx.request_repaint();
+        };
+        if cfg!(target_os = "macos") { ask() } else { std::thread::spawn(ask); }
+    }
+
+    fn send(&mut self, paths: Vec<PathBuf>) {
+        if paths.is_empty() { return }
+        let others: Vec<&Person> = self.room.people.iter().filter(|p| !p.me).collect();
+        if others.is_empty() { return self.tell("There’s nobody to send it to yet. Add someone first.") }
+        let one = others.len() == 1;
+        let to = others.iter().map(|p| (p.name.clone(), one || p.id.is_some())).collect();
+        self.sending = Some(Sending { paths, to, note: String::new() });
+    }
+
+    fn news(&mut self, ctx: &egui::Context) {
+        if let Some(rx) = &self.starting {
+            match rx.try_recv() {
+                Ok(Ok(h)) => { self.starting = None; self.live = Some(h); self.room = Room::default() }
+                Ok(Err(e)) => { self.starting = None; self.tell(e) }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => { self.starting = None; self.tell("It couldn’t start.") }
+                Err(_) => {}
+            }
+        }
+        while let Ok(p) = self.picks.1.try_recv() { self.picking = false; match p { Picked::Send(v) => self.send(v), Picked::Folder(f) => self.folder = f, Picked::Skin(p) => match skin::open(&p) { Some(b) => self.dress(b, true), None => self.tell("That file is too big to be a classic skin.") } } }
+        let mut events = vec![];
+        if let Some(h) = &self.live {
+            while let Ok(e) = h.events.try_recv() { events.push(e) }
+            if let Ok(r) = h.room.lock() { self.room = r.clone() }
+        }
+        if events.iter().any(|e| matches!(e, Event::SomeoneAtTheDoor)) && !self.quiet() { hum::door() }
+        for e in events {
+            match e {
+                Event::SomeoneAtTheDoor | Event::Offered(_) => ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational)),
+                Event::Arrived(id) => if let Some(n) = self.room.loads.iter().find(|l| l.id == id).map(|l| l.name.clone()) { self.tell(format!("{} is here, every piece checked.", short(&n, 50))) },
+                Event::Trouble(s) => self.tell(s),
+                Event::CameIn(n) => self.tell(format!("{n} is in.")),
+                Event::Left(n) => self.tell(format!("{n} left.")),
+                Event::AllDone => self.finished = true,
+                Event::Said => {}
+            }
+        }
+        if let Some((n, s)) = &self.room.notice { if *n != self.noticed { self.noticed = *n; self.say = Some((Instant::now(), s.clone())) } }
+        if let Stage::Over(_) = self.room.stage { self.live = None; self.say = None }
+    }
+
+    /// The window is closing. The others are told first, and what's still moving is asked about.
+    fn closing(&mut self, ctx: &egui::Context) {
+        let moving = self.room.loads.iter().any(|l| matches!(l.state, State::Moving | State::Checking | State::Saving));
+        if ctx.input(|i| i.viewport().close_requested()) && self.live.is_some() && self.leaving.is_none() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            if moving && !self.asked_to_close { self.asked_to_close = true } else { self.leave() }
+        }
+        if self.leaving.is_some_and(|t| self.live.is_none() || t.elapsed() > Duration::from_secs(3)) || (self.finished && self.live.is_none()) { ctx.send_viewport_cmd(egui::ViewportCommand::Close) }
+        if self.asked_to_close && self.leaving.is_none() {
+            egui::Modal::new("closing".into()).show(ctx, |ui| {
+                ui.set_width(380.0);
+                ui.heading("Something is still moving");
+                soft(ui, if self.room.host { "You opened this room, so closing ends it for everyone." } else { "What hasn’t arrived yet will be lost." });
+                ui.horizontal(|ui| {
+                    if main_button(ui, "Keep it open").clicked() { self.asked_to_close = false }
+                    if ui.button("Close anyway").clicked() { self.leave() }
+                });
+                if ui.input(|i| i.key_pressed(Key::Escape)) { self.asked_to_close = false }
+            });
+        }
+    }
+    fn leave(&mut self) { self.act(if self.room.host { Do::EndForEveryone } else { Do::Leave }); self.leaving = Some(Instant::now()) }
+
+    // ---------- before the room ----------
+
+    fn start_screen(&mut self, ui: &mut Ui) {
+        ui.add_space(6.0);
+        ui.heading("File Hole");
+        soft(ui, "A room for passing files straight between computers. It’s gone when you close it.");
+        ui.add_space(8.0);
+        card(ui, |ui| {
+            ui.label(RichText::new("Open a room").strong().size(18.0));
+            soft(ui, "It runs on this computer. You get a link for each person you invite.");
+            if main_button(ui, "Open a room").clicked() { self.fresh_names() }
+        });
+        card(ui, |ui| {
+            ui.label(RichText::new("Join with a link").strong().size(18.0));
+            ui.horizontal(|ui| {
+                let w = (ui.available_width() - 80.0).max(120.0);
+                let r = ui.add_sized([w, 36.0], TextEdit::singleline(&mut self.link).hint_text(hint("Paste the link here")).vertical_align(Align::Center).margin(egui::vec2(10.0, 8.0)));
+                let go = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+                if ui.add_enabled(!self.link.trim().is_empty(), egui::Button::new("Join")).clicked() || go { self.join() }
+            });
+        });
+        egui::CollapsingHeader::new("Privacy").show(ui, |ui| {
+            if switch(ui, self.tor, "Find each other through Tor") { self.tor = !self.tor }
+            small(ui, "The tracker that introduces you doesn’t see your address. The files still go straight across. Tor Browser has to be open.");
+            if switch(ui, self.hide, "Hide my address from the others") { self.hide = !self.hide; if !self.hide { self.stealth = false } }
+            small(ui, "Slower. Everything goes through a relay that somebody runs, and it can’t read any of it.");
+            if switch(ui, self.stealth, "Stealth") { self.stealth = !self.stealth; if self.stealth { self.hide = true; self.deck = None } }
+            small(ui, "Hides your address, uses only made-up names, pads sizes, and has no skins, no sound and an empty window title. Esc twice blanks the window. Your provider can still see that you’re connected to something.");
+            if self.hide { ui.add(TextEdit::singleline(&mut self.relay).hint_text(hint("https://relay.example.com, only to open a room")).desired_width(360.0).margin(egui::vec2(10.0, 8.0))); }
+        });
+        if !self.stealth && ui.button("Skins").clicked() { self.shelf = true }
+        ui.add_space(4.0);
+        small(ui, "By Chode Industries. Use it at your own risk: it comes as it is, with no warranty, and nobody who made it is responsible for what you send or receive, or for any loss or damage.");
+    }
+
+    fn names_screen(&mut self, ui: &mut Ui) {
+        ui.add_space(6.0);
+        ui.heading("Who’s it for?");
+        soft(ui, "The names are made up, so no real one is needed. Change them if you like, and tell each person which is theirs.");
+        card(ui, |ui| {
+            let mut gone = None;
+            for k in 0..self.names.len() {
+                ui.horizontal(|ui| {
+                    ui.add_sized([44.0, 34.0], egui::Label::new(RichText::new(if k == 0 { "You" } else { "Guest" }).color(SOFT)));
+                    let w = (ui.available_width() - 180.0).max(120.0);
+                    ui.add_sized([w, 36.0], TextEdit::singleline(&mut self.names[k]).char_limit(40).interactive(!self.stealth).vertical_align(Align::Center).margin(egui::vec2(10.0, 8.0)));
+                    if ui.button("Another").on_hover_text("Another made-up name").clicked() { self.names[k] = random_name(&self.names) }
+                    if k > 0 && ui.button("Remove").clicked() { gone = Some(k) }
+                });
+            }
+            if let Some(k) = gone { self.names.remove(k); }
+            if ui.button("+ Add someone").clicked() { self.names.push(random_name(&self.names)) }
+        });
+        ui.horizontal(|ui| {
+            if main_button(ui, "Open the room").clicked() { self.open() }
+            if ui.button("Back").clicked() { self.front = Front::Start }
+        });
+    }
+
+    fn waiting(&mut self, ui: &mut Ui, title: &str, text: &str) {
+        ui.add_space(6.0);
+        ui.heading(title);
+        ui.horizontal(|ui| { ui.spinner(); soft(ui, text) });
+        if ui.button("Never mind").clicked() { if self.live.is_some() { self.act(Do::Leave) } self.starting = None }
+    }
+
+    // ---------- in the room ----------
+
+    fn top(&mut self, ui: &mut Ui) {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("File Hole").strong().size(18.0));
+            let here = self.room.people.iter().filter(|p| p.id.is_some()).count();
+            soft(ui, format!("You’re {}  ·  {here} here{}", self.room.me, if here < 2 { "" } else if self.room.all_direct { "  ·  all direct" } else { "  ·  some through the room" }));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.button(if self.room.host { "End the room" } else { "Leave" }).clicked() { self.act(if self.room.host { Do::EndForEveryone } else { Do::Leave }) }
+                if !self.quiet() && ui.button("Skins").clicked() { self.shelf = !self.shelf }
+                if switch(ui, self.room.when_done, "Close when done") { let on = !self.room.when_done; if self.demo { self.room.when_done = on } self.act(Do::WhenDone(on)) }
+            });
+        });
+    }
+
+    fn banners(&mut self, ui: &mut Ui) {
+        if let Some(s) = self.room.closing { framed(ui, CARD, NEED, |ui| { ui.horizontal(|ui| { ui.label(RichText::new(format!("Everything has arrived. Closing in {s}.")).strong()); if ui.button("Stay").clicked() { self.act(Do::WhenDone(false)) } }) }); }
+        if let Some(k) = self.room.knocks.first().cloned() {
+            framed(ui, CARD, NEED, |ui| {
+                ui.label(RichText::new(format!("{} is at the door", k.name)).strong().size(18.0));
+                soft(ui, if k.taken { "Someone with that name was here already, so this may be somebody else. Call them and ask which of these they see." } else { "Call them, or ask some way other than where you sent the link: which of these do they see?" });
+                ui.horizontal_wrapped(|ui| {
+                    for c in &k.codes { if ui.button(RichText::new(c).strong()).clicked() { self.act(Do::LetIn(k.key, c.clone())) } }
+                    if ui.button(RichText::new("None of these").color(NEED)).clicked() { self.act(Do::TurnAway(k.key)) }
+                });
+            });
+        }
+        for a in self.room.asks.clone().into_iter().filter(|a| a.mine) { small(ui, if a.refused { format!("{} said no to “{}”.", a.who, a.note) } else { format!("You asked {} for “{}”.", a.who, a.note) }); }
+        for a in self.room.asks.clone().into_iter().filter(|a| !a.mine) {
+            framed(ui, CARD, NEED, |ui| {
+                ui.label(RichText::new(format!("{} asks for a file", a.who)).strong());
+                if !a.note.is_empty() { ui.label(format!("“{}”", a.note)); }
+                ui.horizontal(|ui| { if ui.button("Choose it").clicked() { self.pick(ui.ctx(), "files") } if ui.button("No").clicked() { self.act(Do::RefuseAsk(a.id.clone())) } });
+            });
+        }
+    }
+
+    /// The skin's player: its lights show what's moving, its buttons do the same as ours.
+    fn deck(&mut self, ui: &mut Ui) {
+        if self.quiet() { self.deck = None }
+        let Some(mut d) = self.deck.take() else { return };
+        if self.ticked.elapsed() > Duration::from_millis(110) { self.ticked = Instant::now(); self.tick = self.tick.wrapping_add(1); if self.tick % 5 == 0 { self.speeds.push((self.room.up + self.room.down) as f32); if self.speeds.len() > 19 { self.speeds.remove(0); } } }
+        let l = self.room.loads.iter().find(|l| matches!(l.state, State::Moving | State::Checking | State::Saving)).or_else(|| self.room.loads.iter().find(|l| matches!(l.state, State::Paused | State::Waiting))).or(self.room.loads.first()).cloned();
+        let mode = l.as_ref().map_or(Mode::Stop, |l| match l.state { State::Moving | State::Checking | State::Saving => Mode::Play, State::Paused | State::Waiting => Mode::Pause, _ => Mode::Stop });
+        let scale = if ui.available_width() >= skin::W as f32 * 2.0 { 2.0 } else { 1.0 };
+        let (r, _) = ui.allocate_exact_size(egui::vec2(skin::W as f32, skin::H as f32) * scale, egui::Sense::hover());
+        let (mut pressed, mut did) = (None, None);
+        for (hot, words, x, y, w, h) in skin::HOT {
+            let at = egui::Rect::from_min_size(r.min + egui::vec2(x as f32, y as f32) * scale, egui::vec2(w as f32, h as f32) * scale);
+            let b = ui.interact(at, ui.id().with(("deck", x, y)), if hot == Hot::Volume { egui::Sense::click_and_drag() } else { egui::Sense::click() });
+            b.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, words));
+            if b.is_pointer_button_down_on() { pressed = Some(hot) }
+            if b.has_focus() { ui.painter().rect_stroke(at, 0.0, egui::Stroke::new(2.0_f32, FLOW), egui::StrokeKind::Outside); }
+            if hot == Hot::Volume { if let (true, Some(p)) = (b.is_pointer_button_down_on() || b.clicked(), b.interact_pointer_pos()) { self.volume = ((p.x - at.min.x) / at.width()).clamp(0.0, 1.0); if self.volume > 0.95 { self.volume = 1.0 } self.act(Do::Limit(skin::limit(self.volume))) } }
+            else if b.clicked() { did = Some(hot) }
+            b.on_hover_text(if hot == Hot::Volume { skin::limit(self.volume).map_or("Speed limit: off".into(), |n| format!("Speed limit: {}/s", size(n))) } else { words.into() });
+        }
+        let px = skin::draw(&d.skin, &Show { mode, title: l.as_ref().map_or("File Hole".into(), |l| l.name.clone()), part: l.as_ref().map_or(0.0, |l| if l.size == 0 { 1.0 } else { l.done as f32 / l.size as f32 }), speed: self.room.up + self.room.down, left: l.as_ref().and_then(|l| l.left), linked: self.room.people.iter().filter(|p| p.id.is_some()).count() > 1, volume: self.volume, tick: self.tick, speeds: self.speeds.clone(), pressed });
+        let image = egui::ColorImage::from_rgba_unmultiplied([skin::W, skin::H], &px);
+        match &mut d.picture { Some(t) => t.set(image, egui::TextureOptions::NEAREST), None => d.picture = Some(ui.ctx().load_texture("deck", image, egui::TextureOptions::NEAREST)) }
+        if let Some(t) = &d.picture { ui.painter().image(t.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE); }
+        self.deck = Some(d);
+        let of = |f: fn(&State) -> bool| l.as_ref().filter(|l| f(&l.state)).map(|l| l.id.clone());
+        match did {
+            Some(Hot::Menu) => self.shelf = true, Some(Hot::Off) => self.undress(),
+            Some(Hot::Before) => self.turn(self.favourites.len().saturating_sub(1)), Some(Hot::After) => self.turn(1),
+            Some(Hot::Any) => { self.dice = self.dice.wrapping_mul(1_103_515_245).wrapping_add(12345); let n = self.favourites.len().max(1); self.turn(self.dice / 65536 % n) }
+            Some(Hot::Play) => match of(|s| *s == State::Paused) { Some(id) => self.act(Do::Pause(id, false)), None => self.pick(ui.ctx(), "files") },
+            Some(Hot::Pause) => match (of(|s| *s == State::Moving), of(|s| *s == State::Paused)) { (Some(id), _) => self.act(Do::Pause(id, true)), (_, Some(id)) => self.act(Do::Pause(id, false)), _ => self.tell("Nothing is moving right now.") },
+            Some(Hot::Stop) => match of(|s| matches!(s, State::Moving | State::Paused | State::Waiting | State::Checking)) { Some(id) => self.act(Do::Stop(id)), None => self.tell("Nothing is moving right now.") },
+            Some(Hot::Eject) => self.pick(ui.ctx(), "files"), _ => {}
+        }
+    }
+
+    fn shelf(&mut self, ctx: &egui::Context) {
+        if !self.shelf || self.quiet() { return }
+        let (mut wear, mut shut) = (None, false);
+        egui::Modal::new("shelf".into()).show(ctx, |ui| {
+            ui.set_width(440.0);
+            ui.heading("Skins");
+            soft(ui, "Classic Winamp skins (.wsz). Open one or drop it here. Every skin is checked before it’s shown, and nothing in it can run.");
+            ui.horizontal_wrapped(|ui| {
+                if main_button(ui, "Open a skin").clicked() { self.pick(ui.ctx(), "skin") }
+                if ui.button("Find skins online").on_hover_text("Opens the Winamp Skin Museum in your browser").clicked() { browse("https://skins.webamp.org/") }
+                if self.deck.is_some() {
+                    let star = self.starred();
+                    if ui.button(if star.is_some() { "Take out of favourites" } else { "Add to favourites" }).clicked() {
+                        match star { Some(k) => { self.favourites.remove(k); self.covers.remove(k); } None if self.favourites.len() >= skin::MOST => self.tell("That’s the most favourites there’s room for. Take one out first."), None => if let Some(d) = &self.deck { self.favourites.push(d.bytes.clone()); self.covers.push(None) } }
+                        if !self.demo { skin::keep(&self.favourites) }
+                    }
+                    if ui.button("Take it off").clicked() { self.undress() }
+                }
+            });
+            if self.favourites.is_empty() { small(ui, "Your favourites will be here."); }
+            ScrollArea::vertical().max_height(300.0).auto_shrink([false, true]).show(ui, |ui| ui.horizontal_wrapped(|ui| for (k, f) in self.favourites.iter().enumerate() {
+                if self.covers[k].is_none() { let px = skin::read(f).map_or(vec![0; skin::W * skin::H * 4], |s| skin::draw(&s, &Show { title: "File Hole".into(), volume: 1.0, ..Default::default() })); self.covers[k] = Some(ui.ctx().load_texture(format!("cover{k}"), egui::ColorImage::from_rgba_unmultiplied([skin::W, skin::H], &px), egui::TextureOptions::LINEAR)) }
+                if let Some(t) = &self.covers[k] { let b = ui.add(egui::Button::image(egui::Image::new((t.id(), egui::vec2(184.0, 78.0))))); b.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Favourite {}", k + 1))); if b.clicked() { wear = Some(f.clone()) } }
+            }));
+            small(ui, "What’s on and your favourites are kept on this computer as numbered files, without names or dates.");
+            if ui.button("Done").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) { shut = true }
+        });
+        if let Some(b) = wear { self.dress(b, true) }
+        if shut { self.shelf = false }
+    }
+
+    /// Asking somebody for a file.
+    fn ask(&mut self, ctx: &egui::Context) {
+        let Some((mut who, mut note)) = self.asking.take() else { return };
+        let others: Vec<String> = self.room.people.iter().filter(|p| !p.me && p.id.is_some()).map(|p| p.name.clone()).collect();
+        if others.is_empty() { return self.tell("There’s nobody here to ask yet.") }
+        if who.is_none() && others.len() == 1 { who = Some(others[0].clone()) }
+        let (mut go, mut never) = (false, false);
+        egui::Modal::new("ask".into()).show(ctx, |ui| {
+            ui.set_width(400.0);
+            ui.heading("Ask for a file");
+            for n in &others { if switch(ui, who.as_ref() == Some(n), n) { who = Some(n.clone()) } }
+            ui.add(TextEdit::singleline(&mut note).hint_text(hint("What would you like?")).char_limit(300).desired_width(f32::INFINITY).margin(egui::vec2(10.0, 8.0)));
+            ui.horizontal(|ui| { if ui.add_enabled_ui(who.is_some(), |ui| main_button(ui, "Ask")).inner.clicked() { go = true } if ui.button("Never mind").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) { never = true } });
+        });
+        match (go, who) { (true, Some(from)) => self.act(Do::AskFor { from, note }), (_, who) => if !never { self.asking = Some((who, note)) } }
+    }
+
+    fn loads(&mut self, ui: &mut Ui) {
+        self.deck(ui);
+        ui.horizontal(|ui| {
+            if main_button(ui, "Send files").clicked() { self.pick(ui.ctx(), "files") }
+            if ui.button("Send a folder").clicked() { self.pick(ui.ctx(), "folder") }
+            if ui.button("Ask for a file").clicked() { self.asking = Some((None, String::new())) }
+            soft(ui, "or drop files here");
+        });
+        if self.room.loads.is_empty() { ui.add_space(24.0); ui.vertical_centered(|ui| soft(ui, "Nothing has been sent yet.")); }
+        for l in self.room.loads.clone() { ui.push_id(&l.id, |ui| framed(ui, CARD, if l.state == State::Offered && l.incoming { NEED } else { LIFT }, |ui| self.load(ui, &l))); }
+    }
+
+    fn load(&mut self, ui: &mut Ui, l: &Load) {
+        let whom = if l.incoming { format!("from {}", l.from) } else { format!("to {}", l.to.iter().map(|t| t.name.as_str()).collect::<Vec<_>>().join(", ")) };
+        ui.horizontal(|ui| {
+            arrow(ui, l.incoming);
+            ui.label(RichText::new(short(&l.name, (ui.available_width() / 11.0) as usize)).strong()).on_hover_text(&l.name);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| soft(ui, size(l.size)));
+        });
+        soft(ui, if l.count > 1 { format!("{whom}, {} files", l.count) } else { whom });
+        if !l.note.is_empty() { ui.label(format!("“{}”", l.note)); }
+        let part = if l.size == 0 { 1.0 } else { l.done as f32 / l.size as f32 };
+        let id = l.id.clone();
+        if l.incoming && l.state == State::Offered {
+            ui.horizontal_wrapped(|ui| { ui.label("Save it in"); ui.label(RichText::new(short(&self.folder.display().to_string(), 44)).strong()); if ui.button("Change").clicked() { self.pick(ui.ctx(), "save") } });
+            if switch(ui, !self.straight, "Lock it until it’s all here") { self.straight = !self.straight }
+            small(ui, if self.straight { "Goes straight into the folder. Others at this computer can see it arrive, and after a crash it can carry on." } else { "After a crash nobody can read what’s left, and it starts again." });
+            ui.horizontal(|ui| {
+                if main_button(ui, "Save it").clicked() { self.act(Do::Accept { id: id.clone(), folder: self.folder.clone(), straight: self.straight }) }
+                if ui.button("No thanks").clicked() { self.act(Do::Refuse(id.clone())) }
+            });
+            return
+        }
+        let (text, colour) = match l.state {
+            State::Offered | State::Asked => ("Waiting for an answer".into(), SOFT), State::Checking => ("Looking at what’s there already".into(), SOFT),
+            State::Moving => (format!("{}%  ·  {}/s{}", (part * 100.0) as u32, size(l.speed as u64), l.left.map_or(String::new(), |s| format!("  ·  {}", time(s)))), FLOW),
+            State::Paused => (format!("Paused at {}%", (part * 100.0) as u32), SOFT), State::Waiting => ("Waiting for them to come back".into(), NEED), State::Saving => ("Writing it out".into(), FLOW),
+            State::Done => (if l.incoming { "Here, every piece checked".into() } else { "They have it".into() }, FINE),
+            State::Refused => ("They said no thanks".into(), SOFT), State::Stopped => ("Stopped".into(), SOFT), State::Failed => (l.trouble.clone(), NEED),
+        };
+        if matches!(l.state, State::Moving | State::Paused | State::Checking | State::Saving | State::Waiting) { bar(ui, part, colour) }
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(text).color(colour));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| match l.state {
+                State::Moving | State::Checking | State::Waiting | State::Asked | State::Offered => { if ui.button("Stop").clicked() { self.act(Do::Stop(id.clone())) } if l.state == State::Moving && ui.button("Pause").clicked() { self.act(Do::Pause(id.clone(), true)) } }
+                State::Paused => { if ui.button("Stop").clicked() { self.act(Do::Stop(id.clone())) } if ui.button("Carry on").clicked() { self.act(Do::Pause(id.clone(), false)) } }
+                State::Failed => { if ui.button("Remove").clicked() { self.act(Do::Stop(id.clone())) } if ui.button("Try again").clicked() { self.act(Do::Pause(id.clone(), false)) } }
+                State::Saving => {}
+                _ => { if ui.button("Remove").on_hover_text("Off this list. The files stay.").clicked() { self.act(Do::Stop(id.clone())) } if l.state == State::Done && l.incoming && ui.button("Show").clicked() { show(&l.place) } }
+            });
+        });
+        if l.state == State::Done && l.incoming { small(ui, short(&l.place, (ui.available_width() / 7.5) as usize)).on_hover_text(&l.place); }
+        if l.to.len() > 1 && !l.incoming { for t in &l.to { small(ui, format!("{}: {}", t.name, match t.state { State::Done => "has it".into(), State::Moving => format!("{}%", 100 * t.done / l.size.max(1)), State::Refused => "said no thanks".into(), State::Waiting => "not here".into(), State::Paused => "paused".into(), _ => "waiting".into() })); } }
+    }
+
+    fn side(&mut self, ui: &mut Ui) {
+        ui.label(RichText::new("People").strong().size(17.0));
+        if self.room.host {
+            match self.room.link {
+                Link::Open => { ui.horizontal(|ui| { ui.label(RichText::new("The link is open").color(FINE)); if little(ui, "Shut it").clicked() { self.act(Do::ShutLink) } }); }
+                Link::Opening => { ui.horizontal(|ui| { ui.spinner(); soft(ui, "Opening the link") }); }
+                Link::Shut => { ui.horizontal(|ui| { soft(ui, "Nobody new can come in"); if little(ui, "Open the link").clicked() { self.act(Do::OpenLink) } }); }
+                Link::Failed => { ui.label(RichText::new(&self.room.link_error).color(NEED)); }
+            }
+        }
+        for p in self.room.people.clone() {
+            ui.horizontal(|ui| {
+                let (r, _) = ui.allocate_exact_size(egui::vec2(10.0, 24.0), egui::Sense::hover());
+                if p.id.is_some() { ui.painter().circle_filled(r.center(), 4.5, FINE); } else { ui.painter().circle_stroke(r.center(), 4.0, egui::Stroke::new(1.5_f32, SOFT)); }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let name = |ui: &mut Ui| { ui.with_layout(Layout::left_to_right(Align::Center), |ui| ui.add(egui::Label::new(RichText::new(&p.name).color(if p.id.is_some() { INK } else { SOFT })).truncate())); };
+                    if p.me || !self.room.host { if p.me { small(ui, "you"); } else if p.host { small(ui, "opened it"); } return name(ui) }
+                    ui.menu_button(RichText::new("More").small(), |ui| {
+                        if ui.button("New link").on_hover_text("The old one stops working").clicked() { self.act(Do::NewLinkFor(p.name.clone())); ui.close() }
+                        if ui.button("Take them off").clicked() { self.act(Do::Remove(p.name.clone())); ui.close() }
+                    });
+                    if p.id.is_none() && self.room.link == Link::Open && little(ui, "Copy link").clicked() {
+                        match self.live.as_ref().and_then(|h| personal_link(h, &p.name)) { Some(l) => { ui.ctx().copy_text(l); self.tell(format!("Link for {} copied. It works once, so send it only to them.", p.name)) } None => self.tell("The link isn’t ready yet. Try again in a moment.") }
+                    }
+                    name(ui);
+                });
+            });
+        }
+        if self.room.host {
+            ui.horizontal(|ui| {
+                let r = ui.add(TextEdit::singleline(&mut self.newcomer).hint_text(hint("Add someone")).char_limit(40).desired_width(ui.available_width() - 86.0).margin(egui::vec2(8.0, 6.0)));
+                if (ui.button("Add").clicked() || (r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)))) && !self.room.people.is_empty() {
+                    let taken: Vec<String> = self.room.people.iter().map(|p| p.name.clone()).collect();
+                    let n = std::mem::take(&mut self.newcomer).trim().to_string();
+                    self.act(Do::AddPerson(if n.is_empty() || self.quiet() { random_name(&taken) } else { n }));
+                }
+            });
+            if switch(ui, self.room.checking, "Check codes at the door") { self.act(Do::Checking(!self.room.checking)) }
+        }
+        let was = self.volume;
+        ui.horizontal(|ui| { small(ui, "Speed limit"); ui.add(egui::Slider::new(&mut self.volume, 0.0..=1.0).show_value(false)); small(ui, skin::limit(self.volume).map_or("off".into(), |n| format!("{}/s", size(n)))); });
+        if self.volume != was { self.act(Do::Limit(skin::limit(self.volume))) }
+        ui.add_space(6.0);
+        ui.separator();
+        ui.label(RichText::new("Chat").strong().size(17.0));
+        ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+            let r = ui.add(TextEdit::singleline(&mut self.draft).hint_text(hint("Say something. It’s never saved.")).desired_width(f32::INFINITY).margin(egui::vec2(10.0, 8.0)));
+            if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) { let t = std::mem::take(&mut self.draft); if !t.trim().is_empty() { self.act(Do::Say(t)) } r.request_focus() }
+            ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                ScrollArea::vertical().stick_to_bottom(true).auto_shrink([false, false]).show(ui, |ui| {
+                    if self.room.chat.is_empty() { small(ui, "Nothing yet."); }
+                    for c in &self.room.chat { small(ui, if c.me { "You" } else { &c.who }); ui.label(&c.text); ui.add_space(4.0); }
+                });
+            });
+        });
+    }
+
+    fn choose(&mut self, ctx: &egui::Context) {
+        let Some(mut s) = self.sending.take() else { return };
+        let (mut go, mut never) = (false, false);
+        egui::Modal::new("send".into()).show(ctx, |ui| {
+            ui.set_width(400.0);
+            ui.heading(match s.paths.as_slice() { [p] => format!("Send {}", short(&p.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned()), 32)), p => format!("Send {} things", p.len()) });
+            if s.to.len() > 1 { soft(ui, "Who gets it?"); for (n, on) in &mut s.to { if switch(ui, *on, n) { *on = !*on } } } else { soft(ui, format!("To {}", s.to[0].0)); }
+            ui.add(TextEdit::singleline(&mut s.note).hint_text(hint("Anything they should know")).char_limit(300).desired_width(f32::INFINITY).margin(egui::vec2(10.0, 8.0)));
+            if switch(ui, self.room.padding, "Hide its real size from onlookers") { let on = !self.room.padding; self.act(Do::Padding(on)); if self.demo { self.room.padding = on } }
+            ui.horizontal(|ui| {
+                let any = s.to.iter().any(|t| t.1);
+                if ui.add_enabled_ui(any, |ui| main_button(ui, "Send it")).inner.clicked() || (any && ui.input(|i| i.key_pressed(Key::Enter))) { go = true }
+                if ui.button("Never mind").clicked() || ui.input(|i| i.key_pressed(Key::Escape)) { never = true }
+            });
+        });
+        if go { self.act(Do::Send { paths: s.paths, to: s.to.into_iter().filter(|t| t.1).map(|t| t.0).collect(), note: s.note }) } else if !never { self.sending = Some(s) }
+    }
+
+    fn body(&mut self, ctx: &egui::Context) {
+        let column = |ui: &mut Ui, f: &mut dyn FnMut(&mut Ui)| { let w = ui.available_width().min(620.0); let pad = (ui.available_width() - w) / 2.0; ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| { ui.horizontal_top(|ui| { ui.add_space(pad); ui.vertical(|ui| { ui.set_width(w); f(ui) }) }) }); };
+        let frame = egui::Frame::new().fill(BG).inner_margin(18);
+        if !self.inside() || !matches!(self.room.stage, Stage::Inside) {
+            egui::CentralPanel::default().frame(frame).show(ctx, |ui| column(ui, &mut |ui| {
+                match self.room.stage.clone() {
+                    Stage::Over(why) => { ui.add_space(6.0); ui.heading("The room is over"); soft(ui, why); soft(ui, "The names, the chat and the link are gone. The files you saved are where you put them."); if main_button(ui, "Start again").clicked() { self.room = Room::default(); self.link.clear(); self.front = Front::Start } }
+                    _ if self.starting.is_some() => self.waiting(ui, "Opening", "One moment"),
+                    Stage::Connecting if self.live.is_some() => self.waiting(ui, "Looking for the room", "This can take up to a minute"),
+                    Stage::PickName(names) => {
+                        ui.add_space(6.0); ui.heading("Which one are you?"); soft(ui, "The person who invited you knows which name is yours.");
+                        for (n, here) in names { if ui.add_enabled(!here, egui::Button::new(if here { format!("{n} (here already)") } else { n.clone() }).min_size(egui::vec2(260.0, 38.0))).clicked() { self.act(Do::PickName(n)) } }
+                        ui.horizontal(|ui| { ui.add(TextEdit::singleline(&mut self.newcomer).hint_text(hint("Another name")).char_limit(40).margin(egui::vec2(10.0, 8.0))); if ui.button("Knock").clicked() && !self.newcomer.trim().is_empty() { let n = std::mem::take(&mut self.newcomer); self.act(Do::PickName(n)) } });
+                    }
+                    Stage::AtTheDoor { name, code } => {
+                        ui.add_space(6.0); ui.heading("You’re at the door"); soft(ui, format!("Tell the person who invited you that you see this, {name}. Say it out loud if you can. They pick it out of four."));
+                        framed(ui, CARD, FLOW, |ui| ui.vertical_centered(|ui| ui.label(RichText::new(code).size(32.0).strong())));
+                        if ui.button("Leave").clicked() { self.act(Do::Leave) }
+                    }
+                    _ => if self.front == Front::Names { self.names_screen(ui) } else { self.start_screen(ui) },
+                }
+            }));
+            return
+        }
+        egui::TopBottomPanel::top("top").frame(egui::Frame::new().fill(CARD).inner_margin(egui::Margin::symmetric(18, 10))).show(ctx, |ui| self.top(ui));
+        egui::SidePanel::right("side").default_width(320.0).min_width(220.0).max_width(420.0).frame(frame).show(ctx, |ui| self.side(ui));
+        egui::CentralPanel::default().frame(frame).show(ctx, |ui| { ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| { ui.set_max_width(ui.available_width() - 10.0); self.banners(ui); self.loads(ui) }); });
+        self.choose(ctx);
+        self.ask(ctx);
+        let (over, dropped) = ctx.input(|i| (!i.raw.hovered_files.is_empty(), i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect::<Vec<_>>()));
+        if over { let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, "drop".into())); let r = ctx.content_rect(); p.rect_filled(r, 0.0, Color32::from_black_alpha(180)); p.text(r.center(), egui::Align2::CENTER_CENTER, "Drop it to send it", egui::FontId::proportional(28.0), INK); }
+        if !self.shelf { self.send(dropped) }
+    }
+}
+
+impl eframe::App for App {
+    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] { BG.to_normalized_gamma_f32() }
+    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        self.news(ctx);
+        // In stealth the title says nothing, and Esc twice blanks the window and brings it back.
+        let title = if self.quiet() { " " } else { "File Hole" };
+        if ctx.input(|i| i.viewport().title.as_deref() != Some(title)) { ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.into())) }
+        if self.quiet() && ctx.input(|i| i.key_pressed(Key::Escape)) { if self.esc.take().is_some_and(|t| t.elapsed() < Duration::from_millis(800)) { self.blank = !self.blank } else { self.esc = Some(Instant::now()) } }
+        if self.blank && self.quiet() { egui::CentralPanel::default().frame(egui::Frame::new().fill(BG)).show(ctx, |_| {}); self.closing(ctx); ctx.request_repaint_after(Duration::from_millis(200)); return }
+        self.body(ctx);
+        self.shelf(ctx);
+        // A skin dropped on the shelf, or before there's a room to send it in, is put on.
+        if self.shelf || !self.inside() { if let Some(p) = ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone())) { if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("wsz")) { match skin::open(&p) { Some(b) if !self.quiet() => { self.dress(b, true); self.shelf = true } _ => {} } } } }
+        self.closing(ctx);
+        if let Some((t, s)) = &self.say {
+            let long = Duration::from_secs(5 + s.len() as u64 / 25);
+            if t.elapsed() > long { self.say = None } else {
+                egui::Area::new("say".into()).anchor(egui::Align2::CENTER_BOTTOM, [0.0, -22.0]).order(egui::Order::Foreground).show(ctx, |ui| { ui.set_max_width(520.0); egui::Frame::new().fill(INK).corner_radius(10).inner_margin(egui::Margin::symmetric(16, 10)).show(ui, |ui| ui.label(RichText::new(s).color(BG))) });
+            }
+        }
+        let moving = self.room.loads.iter().any(|l| l.state == State::Moving);
+        ctx.request_repaint_after(Duration::from_millis(if moving { 100 } else if self.live.is_some() || self.starting.is_some() { 200 } else { 1000 }));
+    }
+}
+
+trait Inside { fn stage_is_inside(&self) -> bool; }
+impl Inside for Room { fn stage_is_inside(&self) -> bool { matches!(self.stage, Stage::Inside) } }
+
+fn downloads() -> PathBuf {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).unwrap_or_else(|| ".".into());
+    Some(home.join("Downloads")).filter(|d| d.is_dir()).unwrap_or(home)
+}
+
+fn browse(url: &str) {
+    let mut c = if cfg!(windows) { let mut c = std::process::Command::new("rundll32"); c.arg("url.dll,FileProtocolHandler"); c } else { std::process::Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" }) };
+    let _ = c.arg(url).spawn();
+}
+
+/// Opens the folder something was saved in.
+fn show(place: &str) {
+    let p = PathBuf::from(place);
+    let dir = if p.is_dir() { p } else { p.parent().map(PathBuf::from).unwrap_or(p) };
+    let _ = std::process::Command::new(if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" }).arg(dir).spawn();
+}

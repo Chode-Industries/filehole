@@ -1,0 +1,13 @@
+# Everything used that Android 10 doesn't have, and the version check it stands behind (seen by reading, not proved).
+android.view.Window#setDecorFitsSystemWindows/1                                  Main.onCreate: 30
+android.view.WindowInsets#CONSUMED                                               Main.onCreate: 30
+android.view.WindowInsets#getInsets/1                                            Main.onCreate: 30
+android.view.WindowInsets.Type                                                   Main.onCreate: 30
+android.view.WindowInsets.Type#displayCutout/0                                   Main.onCreate: 30
+android.view.WindowInsets.Type#ime/0                                             Main.onCreate: 30
+android.view.WindowInsets.Type#systemBars/0                                      Main.onCreate: 30
+android.webkit.WebView#setImportantForContentCapture/1                           Main.dress: 30
+android.window.OnBackInvokedDispatcher                                           Main.onCreate: 33
+android.window.OnBackInvokedDispatcher#registerOnBackInvokedCallback/2           Main.onCreate: 33
+android.app.Activity#getOnBackInvokedDispatcher/0                                Main.onCreate: 33
+android.app.Activity#setRecentsScreenshotEnabled/1                               Main.onCreate: 33

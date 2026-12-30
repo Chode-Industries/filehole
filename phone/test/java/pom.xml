@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Runs the app's real screens on the framework code of several Android versions, on an ordinary computer (Robolectric). Only for tests: nothing here ends up in the app. -->
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>io.github.chode_industries</groupId><artifactId>file-hole-phone-tests</artifactId><version>1</version>
+  <properties>
+    <maven.compiler.source>21</maven.compiler.source><maven.compiler.target>21</maven.compiler.target><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+  </properties>
+  <repositories><repository><id>google</id><url>https://dl.google.com/dl/android/maven2</url></repository></repositories>
+  <dependencies>
+    <dependency><groupId>org.robolectric</groupId><artifactId>robolectric</artifactId><version>4.18.1</version><scope>test</scope></dependency>
+    <dependency><groupId>junit</groupId><artifactId>junit</artifactId><version>4.13.2</version><scope>test</scope></dependency>
+    <dependency><groupId>android</groupId><artifactId>all</artifactId><version>17</version><scope>system</scope><systemPath>${framework}</systemPath></dependency>
+    <!-- Maven can’t read .aar files, so run.sh unpacks these three. -->
+    <dependency><groupId>androidx.unpacked</groupId><artifactId>monitor</artifactId><version>1</version><scope>system</scope><systemPath>${aars}/monitor.jar</systemPath></dependency>
+    <dependency><groupId>androidx.unpacked</groupId><artifactId>tracing</artifactId><version>1</version><scope>system</scope><systemPath>${aars}/tracing.jar</systemPath></dependency>
+    <dependency><groupId>androidx.unpacked</groupId><artifactId>espresso-idling-resource</artifactId><version>1</version><scope>system</scope><systemPath>${aars}/espresso-idling-resource.jar</systemPath></dependency>
+  </dependencies>
+  <build>
+    <directory>${work}/target</directory>
+    <resources/>
+    <testResources><testResource><directory>${work}/config</directory></testResource></testResources>
+    <plugins>
+      <plugin><groupId>org.codehaus.mojo</groupId><artifactId>build-helper-maven-plugin</artifactId><version>3.6.0</version>
+        <executions><execution><phase>generate-sources</phase><goals><goal>add-source</goal></goals><configuration><sources><source>${work}/src</source><source>${work}/gen</source></sources></configuration></execution></executions></plugin>
+      <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId><version>3.5.2</version>
+        <configuration><argLine>-Xmx2g --add-opens=java.base/java.io=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED</argLine><trimStackTrace>true</trimStackTrace><systemPropertyVariables><engine>${engine}</engine><tracker>${tracker}</tracker><robolectric.graphicsMode>NATIVE</robolectric.graphicsMode><robolectric.dependency.repo.url>${mirror}</robolectric.dependency.repo.url><robolectric.dependency.repo.id>mirror</robolectric.dependency.repo.id></systemPropertyVariables></configuration></plugin>
+    </plugins>
+  </build>
+</project>

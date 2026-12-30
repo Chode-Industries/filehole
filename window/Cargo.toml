@@ -1,0 +1,22 @@
+[package]
+name = "file-hole"
+description = "File Hole: a momentary room for passing files straight between computers, by Chode Industries"
+version.workspace = true
+edition = "2024"
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+hole-core = { path = "../core" }
+eframe = { version = "=0.33.3", default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland", "x11"] }
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "async-std"] }
+png = "0.18"
+# Reading skins.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+thiserror = "2.0.21"
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+rodio = { version = "0.21", default-features = false, features = ["playback"] }
+
+[dev-dependencies]
+flate2 = "1"

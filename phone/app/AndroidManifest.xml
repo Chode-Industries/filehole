@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.chode_industries.filehole">
+  <!-- Built against the newest platform but aimed at 36: from 37 on, reaching another device on the same Wi-Fi needs one more permission. -->
+  <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="36"/>
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+  <uses-permission android:name="android.permission.WAKE_LOCK"/>
+  <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
+
+  <!-- extractNativeLibs: the engine is a program of its own, and Android only lets an app run one from its installed files. -->
+  <application android:label="@string/app_name" android:icon="@mipmap/icon" android:theme="@style/App" android:allowBackup="false" android:fullBackupContent="false" android:extractNativeLibs="true"
+      android:dataExtractionRules="@xml/keep_nothing" android:networkSecurityConfig="@xml/network" android:usesCleartextTraffic="false" android:supportsRtl="true"
+      android:enableOnBackInvokedCallback="true" android:resizeableActivity="true" android:hasFragileUserData="false">
+    <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true"/>
+    <meta-data android:name="android.webkit.WebView.EnableSafeBrowsing" android:value="false"/>
+
+    <!-- persistNever: Android otherwise writes the tasks it shows under recent apps to disk. Turning the phone must not restart the page, so every change is handled here. -->
+    <activity android:name=".Main" android:exported="true" android:launchMode="singleTask" android:persistableMode="persistNever" android:windowSoftInputMode="adjustResize|stateHidden"
+        android:configChanges="mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|orientation|density|screenSize|smallestScreenSize|layoutDirection|colorMode|fontWeightAdjustment|grammaticalGender">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity>
+
+    <activity android:name=".Arrive" android:exported="true" android:theme="@android:style/Theme.NoDisplay" android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true" android:persistableMode="persistNever">
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <category android:name="android.intent.category.BROWSABLE"/>
+        <data android:scheme="filehole"/>
+      </intent-filter>
+      <intent-filter>
+        <action android:name="android.intent.action.SEND"/>
+        <category android:name="android.intent.category.DEFAULT"/>
+        <data android:mimeType="text/plain"/>
+      </intent-filter>
+    </activity>
+
+    <service android:name=".Keep" android:exported="false" android:stopWithTask="true" android:foregroundServiceType="dataSync"/>
+  </application>
+</manifest>

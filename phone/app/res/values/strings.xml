@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_name">File Hole</string>
+  <string name="channel">Room is open</string>
+  <string name="notice">The room is open. Tap to go back to it.</string>
+  <string name="no_link">There’s no room link in that. It starts with filehole: and comes from the person who opened the room.</string>
+  <string name="no_webview">This phone’s web view is missing or being updated. Try again in a minute.</string>
+  <string name="no_engine">File Hole can’t run on this phone.</string>
+  <string name="no_picker">This phone has no app for that.</string>
+  <string name="no_room">There isn’t enough free space. While it’s being saved, a file needs twice its size.</string>
+  <string name="full">The phone is full.</string>
+  <string name="unreadable">Those files couldn’t be read. Try choosing them again.</string>
+  <string name="not_saved">It arrived, but couldn’t be copied to Downloads.</string>
+  <string name="link_not_yet">The link isn’t ready yet. Try again in a moment.</string>
+</resources>
