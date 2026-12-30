@@ -91,6 +91,10 @@ On computer there is nothing to install, is one file. Everybody needs a copy, an
 - Themes, 16 to 16 million colours, and it works over SSH
 - **Needs terminal. Any terminal.** PowerShell is fine, if you like blue room with no chairs. Comrade Amery makes better one, [Pirogue](https://github.com/swamp-soft/pirogue): tabs, colours, and it leaves your own shell alone. In gulag, terminal was where train stopped
 
+<p align="center">
+  <img src="docs/pirogue.png" width="760" alt="Pump Wagon's quiet look, running inside Pirogue on Windows, with invented people and files">
+</p>
+
 ### The Android app
 
 - Open or join a room, send files or a folder, and what arrives goes to Downloads
