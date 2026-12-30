@@ -20,8 +20,6 @@ I grew up with man with headphones. He was not friend. So we made hole.
   <img src="docs/phone.png" width="200" alt="The Android app, getting a file">
 </p>
 
-<p align="center"><sub>New look, coming in next alpha. One you download today works same, but he is not digging yet.</sub></p>
-
 ## Get it
 
 | | |
