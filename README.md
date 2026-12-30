@@ -79,7 +79,7 @@ On computer there is nothing to install, is one file. Everybody needs a copy, an
 
 - Man with shovel digs pipe to whoever is getting your file. How far he has dug is how much has gone across. He is not paid. He likes it
 - Drag and drop, and your system's own windows for choosing files
-- **Skins.** Wears classic player skins (`.wsz`), and buttons work: play, pause, stop, eject, and volume slider is the speed limit. Star your favourites. A skin can come from anybody, so reader takes nothing on trust: every size is limited and checked first, and nothing in a skin can run
+- **Hardened Winamp skin parser.** Yes. Really. Wears classic Winamp skins (`.wsz`), and the buttons work: play, pause, stop, eject, and volume slider is the speed limit. Star your favourites. But skin is zip file from stranger on internet, and in my country we know about gifts. So every size is limited and checked before it is opened, every picture is inspected, and nothing in a skin can run. Other programs protect your bank. We protect you from 1998
 - A llama hums when someone is at the door. Do not shoot llama. Llama is ours
 
 ### Pump Wagon, for terminal
