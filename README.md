@@ -1,6 +1,8 @@
 <p align="center">
-  <img src="docs/digging.gif" width="560" alt="He digs a pipe from your hole to theirs, and your files go through it">
+  <img src="docs/digging.gif" width="560" alt="He squats and smokes behind the wire, hops into the hole, and digs a pipe from yours to theirs. Your files go through it">
 </p>
+
+<p align="center"><i>Sign says resort. Is Potemkin resort. Hole is real.</i></p>
 
 <h1 align="center">File Hole</h1>
 
@@ -10,16 +12,16 @@ Hello, comrade. Sit. Not near window.
 
 You want to give friend your recipe for bootleg vodka, and schematics for T-30. Is normal. But first you must give them to big company.
 
-Big company is really secret police. Same work, nicer logo. They inspect. They copy, for your convenience. They sell. Now AI knows how vodka is made, neighbour has tank, and babushka gets nothing.
+Big company has privacy page. Is Potemkin City Limit. Lovely sign, fresh paint, population zero. Walk behind sign, is secret police with clipboard. They inspect. They copy, for your convenience. They sell. Now AI knows how vodka is made, neighbour has tank, and babushka gets nothing.
 
-I grew up with secret police. They at least wore coats. I made joke about coat, and got eleven years in gulag. Was good joke.
+I grew up with secret police. Ours at least wore coats. I made joke about coat, and got eleven years in gulag. Was good joke.
 
 In gulag they teach you one thing, which is digging. So we made hole.
 
-**No server. No account. No upload.** Room runs on device of person who opened it. Files go straight from one device to other, encrypted. When that person closes it, room is over for everyone. Ministry arrives, finds field. Very nice field.
+**No server. No account. No upload.** Not even Potemkin server. Room runs on device of person who opened it. Files go straight from one device to other, encrypted. When that person closes it, room is over for everyone. Ministry arrives, finds field. Very nice field.
 
 <p align="center">
-  <img src="docs/window.png" width="620" alt="The desktop window: he is digging a pipe to Baron von Toast, with the people in the room beside him">
+  <img src="docs/window.png" width="620" alt="The desktop window: he is digging a pipe to Comrade Turnip, with the people in the room beside him">
   &nbsp;
   <img src="docs/phone.png" width="200" alt="The Android app, getting a file">
 </p>
@@ -40,7 +42,7 @@ On computer there is nothing to install, is one file. Everybody needs a copy, an
 ## How to use hole
 
 1. **Open it.** It makes up a name for you and for each person you invite. Everyone is some kind of comrade. Today you are Comrade Cabbage-Soup. You were always Comrade Cabbage-Soup.
-2. **Send each person their link.** Works for one person, one time.
+2. **Send each person their link.** Works for one person, one time. They copy it and press **Paste**. It is not web link, on purpose: web link goes past somebody's website first, and somebody writes down that it did
 3. **They knock.** They read you the code on their screen, and you pick it out of four. Wrong pick, they stay outside. Is like password at door of basement, but nobody must own basement.
 4. **Send files or folders.** Drop them on window, or press button. Other person chooses where they are saved.
 5. **Close it.** Go home by different street.
@@ -71,7 +73,7 @@ On computer there is nothing to install, is one file. Everybody needs a copy, an
 - **Encrypted between people in the room.** Direct connections are QUIC with TLS 1.3, and key exchange is X25519 with ML-KEM-768, meant to hold up against future quantum computers too. Everyone gets new keys in every room
 - **Locked until it is whole.** Unfinished file sits on disk without its name, encrypted with key that is only in memory. After a crash or power cut, nobody can read what is left. For very big files you can choose to save straight into the folder instead, so a crash does not start them over
 - **Hide the real size.** Rounds every transfer up to a common size, about 3% more usually and 12% at most. All coats have same bulge
-- **Find each other through Tor.** Tracker that introduces you does not see your address. Needs Tor Browser open, or Orbot on Android. Files still go straight across
+- **Find each other through Tor.** Tracker that introduces you does not see your address. Tor is already inside, nothing to install, only starting takes up to a minute. It is just for hello: files still go straight across, at full speed
 - **Hide your address from the others.** Everything goes through a relay that somebody runs, and it cannot read any of it. Best kind of courier
 - **Stealth.** One switch, on the computer: hidden address, made-up names only, padded sizes, no sound, no skins, empty window title. Esc twice blanks the screen, for when supervisor walks past
 - **Careful with names.** Files cannot land outside folder you chose, whatever they are called, and names that are dangerous on Windows, Mac or Linux are made safe
@@ -79,7 +81,7 @@ On computer there is nothing to install, is one file. Everybody needs a copy, an
 
 ### The window
 
-- Man with shovel was gas cap on Lada. Lada is gone. He does not talk about it. When there is nothing to dig, he squats. When you send file, he digs pipe to whoever is getting it, and how far he has dug is how much has gone across. He learned in gulag. There he was also not paid, but here he likes it. Tracksuit has two stripes. Three stripes is lawyer
+- Man with shovel cannot be identified. Balaclava is from grandmother, so has pompom. When there is nothing to dig, he squats in yard and smokes. When you send file, he hops in hole and digs pipe to whoever is getting it, and how far he has dug is how much has gone across. He learned in gulag. There he was also not paid, but here he likes it. Tracksuit has two stripes. Three stripes is lawyer
 - Drag and drop, and your system's own windows for choosing files
 - **Hardened Winamp skin parser.** Yes. Really. Wears classic Winamp skins (`.wsz`), and the buttons work: play, pause, stop, eject, and volume slider is the speed limit. Star your favourites. But skin is zip file from stranger on internet, and in my country we know about gifts. So every size is limited and checked before it is opened, every picture is inspected, and nothing in a skin can run. Other programs protect your bank. We protect you from 1998
 - A llama hums when someone is at the door. Do not shoot llama. Llama is ours
@@ -94,6 +96,7 @@ On computer there is nothing to install, is one file. Everybody needs a copy, an
 
 - Open or join a room, send files or a folder, and what arrives goes to Downloads
 - Keeps the room going with the screen off. Lights out, work continues. Is familiar
+- **No screenshots.** Android refuses them in whole app, and recent apps shows nothing. Man with second phone is still problem
 - Tap or share a link to join. It asks for no access to your files, contacts or location. Imagine, an app that does not ask
 
 ## How two devices find each other
@@ -114,7 +117,7 @@ This part is serious. Every program says "private". Ask it: private from who?
 | **Someone at the door with the link** | The address of the person who opened the room | Who else is in it, and what's in it |
 | **The others in the room** | Your address, unless you hide it | |
 | **A relay**, if you use one | The addresses in a room, when, and how much goes through | Names, files, chat, keys |
-| **Your internet provider** | That you're connected to someone, and roughly how much moves | What it is |
+| **Your internet provider** | That you're connected to someone, and roughly how much moves. With Tor, also that you use Tor | What it is |
 
 ## What it cannot do
 
@@ -133,7 +136,7 @@ Man who says his hole has no problems is selling hole.
     cargo build --release -p hole-relay     # a relay
     phone/build.sh                          # the Android app
 
-Needs [Rust](https://rustup.rs), a C compiler and CMake. The top of `phone/build.sh` says what else the app needs. It doesn't use Google's SDK.
+Needs [Rust](https://rustup.rs), a C compiler and CMake. The top of `phone/build.sh` says what else the app needs. It doesn't use Google's SDK. `python3 licences.py FILE` writes down the licences of everything built in.
 
 | Folder | What's in it |
 |---|---|

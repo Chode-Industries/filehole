@@ -1,2 +1,5 @@
-Everyone is some kind of comrade, and he is the gas cap of a Lada. In an ushanka.
-The numbers stay on one line.
+Tor is built in now, for finding each other without the tracker seeing your address. Starting that way takes up to a minute.
+No screenshots: Android refuses them in the app.
+Safer in many small places, thanks to Amery.
+Faster over Wi-Fi: it no longer slows down every time the signal is a little jumpy.
+Everyone is some kind of comrade. He sits by the wire, has a cigarette, and digs when there is something to send.
