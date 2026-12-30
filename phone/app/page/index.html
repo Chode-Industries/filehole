@@ -3,25 +3,27 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
 <title>File Hole</title>
 <style>
-:root{color-scheme:dark;--bg:#15171A;--card:#1E2125;--press:#2B2F35;--line:#33383F;--ink:#E9E4DA;--soft:#A3A09A;--flow:#FF6B1A;--need:#FFC24B;--fine:#9AD16B}
+:root{color-scheme:dark;--bg:#1A1D21;--card:#262A30;--press:#101215;--line:#4A505A;--ink:#E9E4DA;--soft:#B9B5AC;--flow:#FF6B1A;--need:#FF6B1A;--fine:#E9E4DA;--bad:#FFB4A0}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif;overflow-wrap:anywhere}
 #app{max-width:640px;margin:0 auto;padding:16px 16px 32px}
-h1{font-size:26px;font-weight:600;margin:0;line-height:1.2}h2{font-size:18px;font-weight:600;margin:0}p{margin:6px 0 0}
+h1{font-size:28px;font-weight:700;margin:0;line-height:1.2}h2{font-size:20px;font-weight:700;margin:0}p{margin:6px 0 0}
 .soft{color:var(--soft)}.small{font-size:14px}.need{color:var(--need)}.fine{color:var(--fine)}.flow{color:var(--flow)}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:12px}.card.need-you{border-color:var(--need)}
+.card{background:var(--card);border:2px solid transparent;border-radius:18px;padding:16px;margin-top:12px}.card.need-you{border-color:var(--need)}
 .row{display:flex;align-items:center;gap:10px}.row+.row{margin-top:8px}.grow{flex:1;min-width:0}.wrap{flex-wrap:wrap}.gap{margin-top:12px}.end{text-align:right}
-button{font:inherit;color:var(--ink);background:var(--press);border:0;border-radius:10px;min-height:48px;padding:10px 16px}
-button:active{filter:brightness(1.25)}button.main{background:var(--flow);color:#15171A;font-weight:600}button.quiet{background:none;color:var(--soft);padding:10px 8px}button:disabled{opacity:.45}button.little{min-height:44px;padding:8px 12px;font-size:14px}
+button{font:inherit;font-weight:600;color:var(--ink);background:none;border:2px solid var(--line);border-radius:12px;min-height:48px;padding:10px 16px}
+button:active{filter:brightness(1.25)}button.main{background:var(--flow);border-color:var(--flow);color:#15171A;font-weight:700}button.quiet{border-color:transparent;color:var(--soft);padding:10px 8px}button:disabled{opacity:.45}button.little{min-height:44px;padding:8px 12px;font-size:14px}
 button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-input[type=text]{font:inherit;color:var(--ink);background:#0F1113;border:1px solid var(--line);border-radius:10px;min-height:48px;padding:10px 12px;width:100%}input::placeholder{color:#86857F}
-.switch{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:none;padding:8px 0}
+input[type=text]{font:inherit;color:var(--ink);background:#0F1113;border:2px solid var(--line);border-radius:12px;min-height:48px;padding:10px 12px;width:100%}input::placeholder{color:#9B988F}
+.switch{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:none;border:0;font-weight:400;padding:8px 0}
 .switch i{flex:none;width:44px;height:26px;border-radius:13px;background:var(--press);border:1px solid var(--line);position:relative}.switch i::after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:9px;background:var(--ink);transition:left .12s}
 .switch[aria-checked=true] i{background:var(--flow);border-color:var(--flow)}.switch[aria-checked=true] i::after{left:21px}
 .bar{height:5px;border-radius:3px;background:var(--press);margin:12px 0 8px;overflow:hidden}.bar b{display:block;height:100%;background:var(--flow)}
 .dot{flex:none;width:10px;height:10px;border-radius:5px;border:2px solid var(--soft)}.dot.on{background:var(--fine);border-color:var(--fine)}
 .code{font-size:30px;font-weight:600;text-align:center;padding:24px 8px;border:1px solid var(--flow);border-radius:14px;margin:16px 0;background:var(--card)}
-.name{font-weight:600}.logo{width:48px;height:48px;flex:none}summary{padding:12px 0;min-height:48px;color:var(--soft)}
+.name{font-weight:600}.logo{width:44px;height:44px;flex:none}.bad{color:var(--bad)}
+.scene{margin:0 auto;max-width:560px}.scene svg{display:block;width:100%;height:auto}.scene text{font:700 25px system-ui,sans-serif;fill:var(--ink)}.now{text-align:center;margin:8px 0 4px}.stats{display:flex;justify-content:center;gap:28px;margin-top:10px}.stats b{display:block;font-size:24px;line-height:1.2}
+.door{background:var(--flow);color:#15171A}.door button{background:#15171A;border-color:#15171A;color:var(--flow)}.door button.need{background:none;color:#15171A}.portal{display:flex;align-items:center;gap:10px}.portal::before{content:"";flex:none;width:14px;height:14px;border-radius:7px;border:2px solid var(--soft)}.portal.open::before{background:var(--flow);border-color:var(--flow)}summary{padding:12px 0;min-height:48px;color:var(--soft)}
 .top{display:flex;align-items:center;gap:10px;margin-bottom:12px}.line{border-top:1px solid var(--line);margin:14px 0}
 #sheet{position:fixed;inset:0;background:#000A;display:flex;align-items:flex-end;justify-content:center}#sheet[hidden]{display:none}
 #sheet>div{background:var(--card);width:100%;max-width:640px;max-height:90%;overflow:auto;border-radius:18px 18px 0 0;padding:20px 16px 24px}
@@ -41,6 +43,7 @@ const morph = (old, now) => {
   b.forEach((n, i) => {
     const o = a[i]
     if (!o) old.append(n)
+    else if (n.dataset?.keep && o.dataset?.keep === n.dataset.keep) return // the picture moves by itself
     else if (o.nodeType !== n.nodeType || o.nodeName !== n.nodeName || o.dataset?.k !== n.dataset?.k) o.replaceWith(n)
     else if (n.nodeType === 3) { if (o.data !== n.data) o.data = n.data }
     else { for (const { name } of [...o.attributes]) if (!n.hasAttribute(name) && !(name === 'open')) o.removeAttribute(name); for (const { name, value } of n.attributes) if (o.getAttribute(name) !== value) o.setAttribute(name, value); morph(o, n) }
@@ -63,8 +66,8 @@ const field = (id, hint, more) => h('input', { type: 'text', id, 'data-k': id, p
 
 const screens = {
   start: () => [
-    h('div', { class: 'top' }, logo(), h('h1', {}, 'File Hole')), h('p', { class: 'soft' }, 'A room for passing files straight between devices. It’s gone when you close it.'),
-    h('div', { class: 'card' }, h('h2', {}, 'Open a room'), h('p', { class: 'soft' }, 'It runs on this phone. You get a link for each person you invite.'), h('div', { class: 'gap' }, btn('Open a room', 'names', null, 'main'))),
+    h('div', { class: 'top' }, logo(), h('h1', {}, 'File Hole')), scene(), h('p', { class: 'soft' }, 'A room for passing files straight between devices. It’s gone when you close it.'),
+    h('div', { class: 'card' }, h('h2', {}, 'Open a hole'), h('p', { class: 'soft' }, 'It runs on this phone. You get a link for each person you invite.'), h('div', { class: 'gap' }, btn('Open a hole', 'names', null, 'main'))),
     h('div', { class: 'card' }, h('h2', {}, 'Join with a link'), h('div', { class: 'gap' }, field('link', 'Paste the link here', { 'data-go': 'join' })), h('div', { class: 'row gap' }, btn('Join', 'join', null, 'main'), btn('Paste', 'paste'))),
     h('details', {}, h('summary', {}, 'Privacy'),
       flip('Find each other through Tor', 'tor', S.tor), h('p', { class: 'soft small' }, 'The trackers that introduce you don’t see your address. Needs the Orbot app running. The files still go straight across.'),
@@ -74,23 +77,25 @@ const screens = {
     h('h1', {}, 'Who’s it for?'), h('p', { class: 'soft' }, 'The names are made up, so no real one is needed. Change them if you like, and tell each person which is theirs.'),
     h('div', { class: 'card' }, S.names.map((n, i) => h('div', { class: 'row', 'data-k': n.k }, h('div', { class: 'grow' }, field('name' + n.k, i ? 'Their name' : 'Your name', { value: n.v })), btn('Another', 'another', n.k, 'little'), i ? S.names.length > 2 && btn('Remove', 'unname', n.k, 'little') : h('span', { class: 'soft small' }, 'you'))),
       h('div', { class: 'gap' }, btn('+ Add someone', 'addname'))),
-    h('div', { class: 'row gap' }, btn('Open the room', 'open', null, 'main'), btn('Back', 'start'))],
-  wait: () => [h('h1', {}, S.joining ? 'Finding the room…' : 'Opening the room…'), h('p', { class: 'soft' }, 'This can take half a minute.'), h('div', { class: 'gap' }, btn('Cancel', 'leave'))],
+    h('div', { class: 'row gap' }, btn('Open the hole', 'open', null, 'main'), btn('Back', 'start'))],
+  wait: () => [h('h1', {}, S.joining ? 'Looking for the hole' : 'Opening the hole'), h('p', { class: 'soft' }, 'This can take half a minute.'), h('div', { class: 'gap' }, btn('Cancel', 'leave'))],
   pick: () => [h('h1', {}, 'Which one are you?'), h('p', { class: 'soft' }, 'The person who invited you said which name is yours.'), h('div', { class: 'card' }, S.room.stage.names.map(([n, taken]) => h('div', { class: 'row' }, h('button', { type: 'button', class: 'grow', 'data-do': 'pick', 'data-arg': JSON.stringify(n), disabled: taken }, n + (taken ? ' (already here)' : ''))))), h('div', { class: 'gap' }, btn('Leave', 'leave'))],
   door: () => [h('h1', {}, 'You’re at the door'), h('p', { class: 'soft' }, `Tell the person who invited you that you see this, ${S.room.stage.name}. Say it out loud if you can. They pick it out of four.`), h('div', { class: 'code' }, S.room.stage.code), btn('Leave', 'leave')],
-  over: () => [h('h1', {}, 'The room is over'), h('p', { class: 'soft' }, S.over || ''), S.exporting ? h('p', { class: 'need' }, 'Still copying your files to Downloads. Keep the app open.') : h('p', { class: 'soft' }, 'The names, the chat and the link are gone. The files you saved are in Downloads.'), h('div', { class: 'row gap' }, btn('Start again', 'start', null, 'main'), btn('Open Downloads', 'downloads'))],
+  over: () => [scene(), h('h1', {}, 'The hole is closed'), h('p', { class: 'soft' }, S.over || ''), S.exporting ? h('p', { class: 'need' }, 'Still copying your files to Downloads. Keep the app open.') : h('p', { class: 'soft' }, 'The names, the chat and the link are gone. The files you saved are in Downloads.'), h('div', { class: 'row gap' }, btn('Start again', 'start', null, 'main'), btn('Open Downloads', 'downloads'))],
   inside: () => { const r = S.room, here = r.people.filter(p => p.here); return [
-    h('div', { class: 'top' }, h('div', { class: 'grow' }, h('h1', {}, 'File Hole'), h('div', { class: 'soft small' }, `You’re ${r.me} · ${here.length} here` + (r.allDirect && here.length > 1 ? ' · all direct' : ''))), btn(r.host ? 'End the room' : 'Leave', 'askleave')),
+    h('div', { class: 'top' }, logo(), h('div', { class: 'grow' }, h('h2', {}, 'File Hole'), h('div', { class: 'soft small' }, `You’re ${r.me} · ${here.length} here` + (r.allDirect && here.length > 1 ? ' · all direct' : ''))), btn(r.host ? 'Close the hole' : 'Leave', 'askleave')),
     r.closing != null && h('div', { class: 'card need-you' }, h('h2', {}, 'Everything’s done'), h('p', {}, `The room closes in ${r.closing} s.`), h('div', { class: 'gap' }, btn('Keep it open', 'whendone', false))),
-    r.knocks.map(k => h('div', { class: 'card need-you', 'data-k': 'k' + k.key }, h('h2', {}, k.name + ' is at the door'), h('p', { class: 'soft' }, 'Call them, or ask some way other than where you sent the link: which of these do they see?'), h('div', { class: 'row wrap gap' }, k.codes.map(c => btn(c, 'letin', [k.key, c])), btn('None of these', 'turnaway', k.key, 'need')))),
+    r.knocks.map(k => h('div', { class: 'card door', 'data-k': 'k' + k.key }, h('h2', {}, k.name + ' is at the door'), h('p', {}, 'Call them, or ask some way other than where you sent the link: which of these do they see?'), h('div', { class: 'row wrap gap' }, k.codes.map(c => btn(c, 'letin', [k.key, c])), btn('None of these', 'turnaway', k.key, 'need')))),
     r.asks.map(a => h('div', { class: a.mine ? 'card' : 'card need-you', 'data-k': 'a' + a.id }, a.mine ? h('p', {}, a.refused ? `${a.who} said no.` : `You asked ${a.who} for something.`) : h('h2', {}, a.who + ' is asking you for a file'), a.note && h('p', {}, '“' + a.note + '”'), !a.mine && h('div', { class: 'row gap' }, btn('Send files', 'files', null, 'main'), btn('No', 'refuseask', a.id)))),
+    r.loads.filter(l => l.in && l.state === 'Offered').map(load), scene(), now(r),
     h('div', { class: 'row wrap gap' }, btn('Send files', 'files', null, 'main'), btn('Send a folder', 'folder'), btn('Ask for a file', 'ask')),
     S.copying && h('div', { class: 'card' }, h('p', {}, `Getting it ready: ${size(S.copying.done)}`), h('div', { class: 'gap' }, btn('Stop', 'drop'))),
-    r.loads.length ? r.loads.map(load) : h('p', { class: 'soft gap' }, 'Nothing has been sent yet.'),
-    h('div', { class: 'card', 'data-k': 'people' }, h('h2', {}, 'People'),
-      r.host && h('div', { class: 'row' }, h('span', { class: 'grow ' + (r.link === 'Open' ? 'fine' : r.link === 'Failed' ? 'need' : 'soft') }, { Open: 'The link is open', Shut: 'The link is shut', Opening: 'Opening the link…', Failed: r.linkError }[r.link]), r.link === 'Open' ? btn('Shut it', 'shut', null, 'little') : r.link !== 'Opening' && btn('Open it', 'openlink', null, 'little')),
+    r.loads.filter(l => !(l.in && l.state === 'Offered')).map(load),
+    h('div', { class: 'card', 'data-k': 'people' }, r.host ? h('h2', { class: 'portal' + (r.link === 'Open' ? ' open' : '') }, { Open: 'The portal is open', Shut: 'The portal is shut', Opening: 'Opening the portal', Failed: 'The portal didn’t open' }[r.link]) : h('h2', {}, 'Who’s here'),
+      r.host && h('p', { class: 'soft' }, { Open: 'Send each person their own link. It works once, for them.', Shut: 'Everyone in here stays connected, and nobody new can get in.', Opening: 'One moment.', Failed: r.linkError }[r.link]),
       r.people.map(p => h('div', { 'data-k': 'p' + p.name }, h('div', { class: 'row gap' }, h('span', { class: p.here ? 'dot on' : 'dot', role: 'img', 'aria-label': p.here ? 'here' : 'not here' }), h('span', { class: p.here ? 'grow' : 'grow soft' }, p.name), p.me ? h('span', { class: 'soft small' }, 'you') : r.host ? btn('Remove', 'askremove', p.name, 'little') : p.host && h('span', { class: 'soft small' }, 'opened it')),
         r.host && !p.me && !p.here && h('div', { class: 'row' }, btn('Share link', 'share', p.name, 'little main'), btn('Copy link', 'copy', p.name, 'little')))),
+      r.host && r.link !== 'Opening' && h('div', { class: 'gap' }, r.link === 'Open' ? btn('Shut the portal', 'shut') : btn('Open it again', 'openlink')),
       r.host && h('div', { class: 'row gap' }, h('div', { class: 'grow' }, field('newcomer', 'Add someone', { 'data-go': 'add' })), btn('Add', 'add')),
       r.host && h('div', { class: 'gap' }, flip('Check codes at the door', 'checking', r.checking))),
     h('div', { class: 'card', 'data-k': 'chat' }, h('h2', {}, 'Chat'), r.chat.length ? r.chat.slice(-60).map(([who, me, t]) => h('p', {}, h('span', { class: 'soft small' }, me ? 'You' : who), h('br'), t)) : h('p', { class: 'soft small' }, 'It’s never saved.'), h('div', { class: 'row gap' }, h('div', { class: 'grow' }, field('words', 'Say something', { 'data-go': 'words', autocapitalize: 'sentences', maxlength: 2000 })), btn('Send', 'words'))),
@@ -100,10 +105,10 @@ const load = l => {
   const part = l.size ? Math.min(1, l.done / l.size) : 0, moving = ['Moving', 'Paused', 'Checking', 'Waiting', 'Saving'].includes(l.state), saved = S.saved[l.id], many = l.to.length > 1 && !l.in
   const about = { Offered: '', Asked: 'Waiting for them to say yes', Checking: 'Checking', Moving: [Math.floor(part * 100) + '%', l.speed && size(l.speed) + '/s', l.left != null && time(l.left)].filter(Boolean).join(' · '), Paused: 'Paused at ' + Math.floor(part * 100) + '%', Waiting: 'Waiting for someone who has it', Saving: 'Finishing', Done: l.in ? saved ? saved.ok ? 'In Downloads, every piece checked' : saved.why : 'Every piece checked. Copying to Downloads…' : 'They have it', Refused: l.in ? 'You said no' : 'They said no', Stopped: 'Stopped', Failed: l.trouble || 'It didn’t work' }[l.state]
   return h('div', { class: l.in && l.state === 'Offered' ? 'card need-you' : 'card', 'data-k': 'l' + l.id },
-    h('div', { class: 'row' }, h('span', { class: (l.in ? 'fine' : 'flow') + ' name', 'aria-label': l.in ? 'coming in' : 'going out' }, l.in ? '↓' : '↑'), h('span', { class: 'grow name' }, l.name), h('span', { class: 'soft small' }, size(l.size))),
+    h('div', { class: 'row' }, h('span', { class: 'grow name' }, l.name), h('span', { class: 'soft small' }, size(l.size))),
     h('p', { class: 'soft small' }, (l.in ? 'from ' + l.from : 'to ' + l.to.map(t => t.name).join(', ')) + (l.count > 1 ? `, ${l.count} files` : '')), l.note && h('p', {}, '“' + l.note + '”'),
     moving && h('div', { class: 'bar', role: 'progressbar', 'aria-valuenow': Math.floor(part * 100) }, h('b', { style: `width:${(part * 100).toFixed(1)}%` })),
-    about && h('p', { class: 'small ' + (l.state === 'Done' && !(saved && !saved.ok) ? 'fine' : ['Failed', 'Waiting'].includes(l.state) || saved && !saved.ok ? 'need' : 'soft') }, about),
+    about && h('p', { class: 'small ' + (l.state === 'Done' && !(saved && !saved.ok) ? 'fine' : ['Failed', 'Waiting'].includes(l.state) || saved && !saved.ok ? 'bad' : 'soft') }, about),
     many && l.to.map(t => h('div', { class: 'row small soft' }, h('span', { class: 'grow' }, t.name), { Done: 'has it', Refused: 'said no', Asked: 'hasn’t answered', Moving: Math.floor(100 * t.done / (l.size || 1)) + '%' }[t.state] || t.state.toLowerCase())),
     h('div', { class: 'row wrap gap' }, l.in && l.state === 'Offered' ? [btn('Save it', 'accept', l.id, 'main'), btn('No thanks', 'refuse', l.id)] : [
       l.in && ['Moving', 'Paused'].includes(l.state) && btn(l.state === 'Paused' ? 'Carry on' : 'Pause', 'pause', [l.id, l.state !== 'Paused']), l.state === 'Done' && l.in && saved?.ok && btn('Open Downloads', 'downloads'), l.state === 'Done' && l.in && saved && !saved.ok && btn('Try again', 'retry', l.id),
@@ -111,7 +116,67 @@ const load = l => {
 }
 const logo = () => { const i = h('img', { class: 'logo', alt: '', src: 'LOGO' }); return i }
 
-const draw = () => { const s = S.at === 'room' ? { connecting: 'wait', names: 'pick', door: 'door', inside: 'inside', over: 'over' }[S.room?.stage.at || 'connecting'] : S.at; const t = h('main'); t.append(...screens[s]().flat(9).filter(x => x && x.nodeType)); const a = $('app'); if (a.dataset.s !== s) { a.replaceChildren(...t.childNodes); a.dataset.s = s; scrollTo(0, 0) } else morph(a, t) }
+// ---- The picture. He sits in the hole, and when something moves he digs the pipe from whoever sends it to whoever gets it. How far he has come is how much has gone across.
+// It's put together once. After that only what moves is changed, and only while something is moving and the screen is on.
+const K = '#0A0B0D', G = '#FFC24B', O = '#FF6B1A', C = '#E9E4DA'
+const EYES = [[-60, -112, 62], [66, -122, 74]]
+const GUY = `<path d="M-116,6H116V22L136,33L116,44L136,55L116,66L136,77L116,88V92L100,108H-100L-116,92V88L-136,77L-116,66L-136,55L-116,44L-136,33L-116,22Z" fill="${C}" stroke="${K}" stroke-width="14" stroke-linejoin="round"/><path stroke="${K}" stroke-width="8" d="M-122 32 122 22M-122 54 122 44M-122 76 122 66"/><path d="M-142,-104H142L172,-74V6H-172V-74Z" fill="${O}" stroke="${K}" stroke-width="14" stroke-linejoin="round"/><path stroke="${K}" stroke-width="12" d="M-62-104V6M62-104V6"/>` + EYES.map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" stroke="${K}" stroke-width="${r * 0.3}"/><g class="eye"><circle cx="${x}" cy="${y}" r="${r * 0.44}" fill="${K}"/><circle cx="${x - r * 0.14}" cy="${y - r * 0.17}" r="${r * 0.13}" fill="#fff"/></g>`).join('')
+const SHOVEL = `<g stroke="${K}" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"><path d="M0-78V40" stroke-width="20"/><path d="M0-78V40" stroke="#B98046" stroke-width="9"/><path d="M-22-84H22" stroke-width="22"/><path d="M-22-84H22" stroke="${O}" stroke-width="10"/><path d="M-30 34H30V66C30 92 12 108 0 116C-12 108-30 92-30 66Z" fill="#C9CDD2"/><path d="M0 46V92" stroke-width="4"/></g>`
+const FIST = (x, y, a) => `<g transform="translate(${x} ${y}) rotate(${a})" fill="${O}" stroke="${K}" stroke-width="4"><rect x="-23" y="-13" width="16" height="31" rx="8"/><rect x="-8" y="-15" width="16" height="35" rx="8"/><rect x="7" y="-13" width="16" height="31" rx="8"/></g>`
+const GRIP = y => `<g transform="translate(0 ${y}) scale(.8)" fill="${O}" stroke="${K}" stroke-width="6"><rect x="-22" y="-19" width="44" height="13" rx="6.5"/><rect x="-24" y="-7" width="48" height="13" rx="6.5"/><rect x="-22" y="5" width="44" height="13" rx="6.5"/></g>`
+const SIT = `<svg viewBox="0 10 640 436" aria-hidden="true"><defs><linearGradient id="beam" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="${G}" stop-opacity=".55"/><stop offset="1" stop-color="${G}" stop-opacity="0"/></linearGradient><linearGradient id="deep" x1="0" y1="0" x2="0" y2="1"><stop offset=".1" stop-color="${K}"/><stop offset=".62" stop-color="#a85f00"/><stop offset="1" stop-color="${G}"/></linearGradient><clipPath id="mouth"><path d="M0-200H640V340H490A170 42 0 0 1 150 340H0Z"/></clipPath></defs><path fill="url(#beam)" d="M150 340 112 10H528L490 340Z"/><path fill="#2B3036" d="M8 362C8 312 118 284 320 284S632 312 632 362V382C632 418 500 444 320 444S8 418 8 382Z"/><path opacity=".28" d="M8 362C8 398 140 424 320 424S632 398 632 362V382C632 418 500 444 320 444S8 418 8 382Z"/><ellipse cx="320" cy="341" rx="188" ry="55" fill="${G}"/><ellipse cx="320" cy="340" rx="170" ry="42" fill="url(#deep)"/><g transform="translate(552 236) rotate(17) scale(1.05)">${SHOVEL}</g><g clip-path="url(#mouth)"><g transform="translate(316 268) rotate(-10) scale(.8)">${GUY}</g></g><path fill="${K}" d="M150 340A170 41 0 0 0 490 340A170 50 0 0 1 150 340Z"/>${FIST(194, 372, 9)}${FIST(452, 370, -10)}</svg>`
+const PIPE = 'M92 150V272A46 46 0 0 0 138 318H502A46 46 0 0 0 548 272V150'
+const DIG = `<svg viewBox="0 64 640 380" aria-hidden="true"><path fill="#4A3B2C" d="M8 158C120 138 240 146 320 150S540 138 632 156V404C632 428 612 444 588 444H52C28 444 8 428 8 404Z"/><path fill="#2E251D" d="M8 214C130 198 250 220 340 210S560 200 632 214V404C632 428 612 444 588 444H52C28 444 8 428 8 404Z"/><g fill="#5A4938">${[[210, 262, 12], [420, 246, 9], [330, 400, 14], [170, 404, 9], [470, 398, 11], [300, 250, 7]].map(([x, y, r]) => `<ellipse cx="${x}" cy="${y}" rx="${r}" ry="${r * 0.7}"/>`).join('')}</g>${[92, 548].map(x => `<ellipse cx="${x}" cy="150" rx="62" ry="17" fill="${G}"/><ellipse cx="${x}" cy="150" rx="52" ry="12" fill="${K}"/>`).join('')}<text x="8" y="100" class="from"></text><text x="632" y="100" text-anchor="end" class="to"></text><g fill="none"><path d="${PIPE}" stroke="#000" stroke-opacity=".25" stroke-width="44" stroke-dasharray="3 14"/>${[[K, 66], [O, 56], ['#3A1B08', 38]].map(([c, w]) => `<path class="pipe" d="${PIPE}" stroke="${c}" stroke-width="${w}"/>`).join('')}</g>${'<g class="joint"><rect x="-6" y="-33" width="12" height="66" rx="3" fill="#FFC24B" stroke="#0A0B0D" stroke-width="4"/></g>'.repeat(9)}${`<g class="paper"><path d="M-9-12H4L10-6V12H-9Z" fill="${C}" stroke="${K}" stroke-width="2.5" stroke-linejoin="round"/><path d="M4-12V-6H10" fill="none" stroke="${K}" stroke-width="2"/></g>`.repeat(5)}<circle class="end" r="50" fill="${K}"/><g class="guy">${GUY}</g>${`<circle class="crumb" fill="#8A6F50" stroke="${K}" stroke-width="2"/>`.repeat(6)}<g class="shovel">${SHOVEL}${GRIP(4)}${GRIP(-50)}</g></svg>`
+const calm = matchMedia('(prefers-reduced-motion:reduce)')
+const pic = { shows: null, parts: null, dug: null, on: false, seen: 0 }
+const scene = () => h('div', { class: 'scene', 'data-keep': 'scene' })
+// Whichever file is moving, and for a few seconds after it's done, that one.
+const current = r => {
+  const go = r.loads.find(l => ['Moving', 'Checking', 'Saving'].includes(l.state)) || r.loads.find(l => ['Paused', 'Waiting'].includes(l.state))
+  if (go) { pic.dug = { id: go.id, until: Date.now() + 6000 }; return go }
+  if (pic.dug && Date.now() < pic.dug.until) return r.loads.find(l => l.id === pic.dug.id && l.state === 'Done')
+  pic.dug = null
+}
+const names = l => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' and ' + l.at(-1)
+const cut = (s, n) => [...s].length > n ? [...s].slice(0, n - 1).join('') + '…' : s
+const now = r => {
+  const l = current(r), others = r.people.filter(p => !p.me), away = others.filter(p => !p.here).map(p => p.name)
+  const [head, more] = l ? l.state === 'Done' ? [(l.in ? 'You have ' : 'They have ') + cut(l.name, 50), l.in ? 'Every piece was checked as it arrived.' : ''] : [(l.in ? 'Getting ' : 'Sending ') + cut(l.name, 50), { Paused: 'Paused.', Waiting: 'Waiting for someone who has it.', Checking: 'Looking at what’s there already.', Saving: 'Finishing.' }[l.state] || 'Keep the app open.']
+    : !others.length ? ['The hole is open', 'Nobody else is on the list yet.'] : away.length === others.length ? ['Waiting for ' + names(away), 'Keep the app open.'] : away.length ? [others.length - away.length === 1 ? 'One is here' : others.length - away.length + ' are here', `Still waiting for ${names(away)}.`] : [others.length === 1 ? others[0].name + ' is here' : 'Everyone’s here', 'Send something, or wait for something to drop in.']
+  const stat = (a, b) => h('div', {}, h('span', { class: 'soft small' }, a), h('b', {}, b))
+  return h('div', { class: 'now', 'data-k': 'now' }, h('h1', {}, head), more && h('p', { class: 'soft' }, more), l && l.state === 'Moving' && h('div', { class: 'stats' }, stat('Done', Math.floor(100 * l.done / (l.size || 1)) + '%'), stat('Speed', l.speed ? size(l.speed) + '/s' : '–'), stat('Time left', l.left == null ? '–' : time(l.left).replace(/ left$/, ''))))
+}
+const paint = ms => {
+  const box = document.querySelector('.scene'), l = S.at === 'room' && S.room?.stage.at === 'inside' ? current(S.room) : null
+  if (!box) { pic.on = false; pic.shows = null; return }
+  if (pic.shows !== (l ? 'dig' : 'sit') || !box.firstChild) {
+    pic.shows = l ? 'dig' : 'sit'; box.innerHTML = l ? DIG : SIT // both fixed pictures from here; names go in below, as text
+    const all = q => [...box.querySelectorAll(q)]
+    pic.parts = { from: all('.from')[0], to: all('.to')[0], pipe: all('.pipe'), joint: all('.joint'), paper: all('.paper'), end: all('.end')[0], guy: all('.guy')[0], crumb: all('.crumb'), shovel: all('.shovel')[0], eye: all('.eye') }
+  }
+  const P = pic.parts, look = (x, y) => P.eye.forEach((e, i) => e.setAttribute('transform', `translate(${(x * EYES[i][2] * 0.36).toFixed(1)} ${(y * EYES[i][2] * 0.38).toFixed(1)})`))
+  if (!l) { look(0.3, 0.55); pic.on = false; return }
+  const done = l.state === 'Done', busy = done || ['Moving', 'Saving', 'Checking'].includes(l.state), t = busy ? ms / 1000 % 1000 : 0
+  const way = P.pipe[0], all = way.getTotalLength(), at = 0.05 + (done ? 1 : Math.min(0.999, l.done / (l.size || 1))) * 0.86
+  const on = p => { const a = way.getPointAtLength(p * all), b = way.getPointAtLength(p * all + 0.5); return [a.x, a.y, Math.atan2(b.y - a.y, b.x - a.x)] }
+  const put = (e, x, y, turn = 0, big = 1) => e.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${(turn * 180 / Math.PI).toFixed(1)}) scale(${big})`), show = (e, yes) => { e.style.display = yes ? '' : 'none' }
+  P.from.textContent = cut(l.in ? l.from : 'You', 20); P.to.textContent = l.in ? 'You' : l.to.length > 1 ? l.to.length + ' people' : cut(l.to[0]?.name || '', 20)
+  for (const e of P.pipe) e.setAttribute('stroke-dasharray', `${(at * all).toFixed(1)} 9999`)
+  P.joint.forEach((e, i) => { const p = (i + 1) / 10; show(e, p < at - 0.02); put(e, ...on(p)) })
+  P.paper.forEach((e, i) => { const p = ((t * 0.16 + i / 5) % 1) * (at - 0.07); show(e, busy && p > 0.02); const [x, y, a] = on(p); put(e, x, y, a + Math.PI / 2 + Math.sin(t * 3 + i) * 0.14) })
+  const [x, y, a] = on(at), swing = done ? 0 : Math.sin(t * 7), c = Math.cos(a), s = Math.sin(a), flat = Math.abs(s) < 0.1
+  show(P.end, !done); put(P.end, x, y); put(P.guy, x, y + 8 + (done ? -46 : Math.abs(swing) * 2), swing * 0.07, 0.33)
+  look(done ? 0 : c * 0.9 + 0.1, done ? 0.2 : flat ? 0.35 : s * 0.9)
+  P.crumb.forEach((e, i) => { show(e, busy && !done); const f = (t * 1.6 + i / 6) % 1, w = 30 + i * 9; e.setAttribute('cx', (x + c * (26 - w * f * 1.6)).toFixed(1)); e.setAttribute('cy', (y - 40 - Math.sin(f * Math.PI) * (26 + i * 4) + (flat ? 0 : 10)).toFixed(1)); e.setAttribute('r', 3 + i % 3 * 1.6); e.setAttribute('opacity', (1 - f * 0.7).toFixed(2)) })
+  show(P.shovel, !done); put(P.shovel, x + 40 * c, y + 24 + s * 26, a - Math.PI / 2 + (34 + swing * 24) * Math.PI / 180, 0.5)
+  if (done && Date.now() >= pic.dug.until - 100) setTimeout(draw, 150)
+  pic.on = busy && !calm.matches
+}
+// About twenty pictures a second is plenty, and none at all while nothing moves.
+const tick = ms => { if (!pic.on) return; if (ms - pic.seen > 45) { pic.seen = ms; paint(ms) } requestAnimationFrame(tick) }
+const picture = () => { const was = pic.on; paint(performance.now()); if (pic.on && !was) requestAnimationFrame(tick) }
+
+const draw = () => { const s = S.at === 'room' ? { connecting: 'wait', names: 'pick', door: 'door', inside: 'inside', over: 'over' }[S.room?.stage.at || 'connecting'] : S.at; const t = h('main'); t.append(...screens[s]().flat(9).filter(x => x && x.nodeType)); const a = $('app'); if (a.dataset.s !== s) { a.replaceChildren(...t.childNodes); a.dataset.s = s; scrollTo(0, 0) } else morph(a, t); picture() }
 const sheet = (...k) => { if (k.length) $('sheet').replaceChildren(h('div', {}, ...k)); $('sheet').hidden = !k.length }
 const chooser = () => { const r = S.ready, others = S.room.people.filter(p => !p.me)
   if (!others.length) { say('There’s nobody to send it to yet. Add someone first.'); return does.drop() }
@@ -136,7 +201,7 @@ const does = {
     if (!link) return say('That isn’t a room link. It starts with filehole: and comes from the person who opened the room.')
     S.joining = true; act('start', { link: link.replace(/[.,)!]+$/, ''), hide: S.hide, tor: S.tor }); S.at = 'room'; S.room = null },
   paste: () => act('paste'), pick: n => act('pick', { name: n }), leave: () => { sheet(); act(S.room?.host ? 'end' : 'leave'); if (!S.room || S.room.stage.at !== 'inside') does.start() },
-  askleave: () => { const busy = S.room.loads.some(l => ['Moving', 'Checking', 'Saving'].includes(l.state)); sheet(h('h2', {}, S.room.host ? 'End the room for everyone?' : 'Leave the room?'), h('p', { class: 'soft' }, (busy ? 'Something is still moving, and it stops here. ' : '') + (S.room.host ? 'The room runs on this phone, so it’s over for all of you.' : 'The others carry on.')), h('div', { class: 'row gap' }, btn(S.room.host ? 'End it' : 'Leave', 'leave', null, 'main'), btn('Stay', 'shutsheet'))) },
+  askleave: () => { const busy = S.room.loads.some(l => ['Moving', 'Checking', 'Saving'].includes(l.state)); sheet(h('h2', {}, S.room.host ? 'Close the hole for everyone?' : 'Leave?'), h('p', { class: 'soft' }, (busy ? 'Something is still moving, and it stops here. ' : '') + (S.room.host ? 'The room runs on this phone, so it’s over for all of you.' : 'The others carry on.')), h('div', { class: 'row gap' }, btn(S.room.host ? 'Close it' : 'Leave', 'leave', null, 'main'), btn('Stay', 'shutsheet'))) },
   askremove: n => sheet(h('h2', {}, `Remove ${n}?`), h('p', { class: 'soft' }, 'Their link stops working, and they’re out of the room.'), h('div', { class: 'row gap' }, btn('Remove', 'remove', n, 'main'), btn('Cancel', 'shutsheet'))), remove: n => { sheet(); act('remove', { name: n }) }, shutsheet: () => sheet(),
   limit: () => { S.limit = (S.limit + 1) % LIMITS.length; act('limit', { n: LIMITS[S.limit][1] }) },
   ask: who => { const others = S.room.people.filter(p => !p.me && p.here); if (!others.length) return say('There’s nobody here to ask yet.'); S.asking = who || (others.length === 1 ? others[0].name : S.asking); const note = $('want')?.value || ''; sheet(h('h2', {}, 'Ask for a file'), h('div', { class: 'gap' }, others.map(p => flip(p.name, 'ask', S.asking === p.name, p.name))), h('div', { class: 'gap' }, field('want', 'What would you like?', { value: note, maxlength: 300, autocapitalize: 'sentences' })), h('div', { class: 'row gap' }, btn('Ask', 'askfor', null, 'main'), btn('Cancel', 'shutsheet'))) },

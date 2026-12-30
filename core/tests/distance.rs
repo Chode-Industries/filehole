@@ -12,11 +12,13 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 /// Stands in front of every address: what's sent to a door comes out at the real one, from the sender's own door.
-struct Router { doors: Mutex<HashMap<SocketAddr, Arc<UdpSocket>>>, queue: Mutex<VecDeque<(Instant, Arc<UdpSocket>, SocketAddr, Vec<u8>)>>, delay: Duration, loss: u64, rate: f64, busy: Mutex<Instant>, packets: AtomicU64, lost: AtomicU64, over: AtomicBool, shared: AtomicBool }
+struct Router { doors: Mutex<HashMap<SocketAddr, Arc<UdpSocket>>>, queue: Mutex<VecDeque<(Instant, Arc<UdpSocket>, SocketAddr, Vec<u8>)>>, delay: Duration, loss: u64, rate: f64, wobble: Duration, start: Instant, last: Mutex<Instant>, busy: Mutex<Instant>, packets: AtomicU64, lost: AtomicU64, over: AtomicBool, shared: AtomicBool }
 
 impl Router {
-    fn new(delay: Duration, loss: u64, rate: f64) -> Arc<Router> {
-        let r = Arc::new(Router { doors: Mutex::default(), queue: Mutex::default(), delay, loss, rate, busy: Mutex::new(Instant::now()), packets: AtomicU64::new(0), lost: AtomicU64::new(0), over: AtomicBool::new(false), shared: AtomicBool::new(false) });
+    fn new(delay: Duration, loss: u64, rate: f64) -> Arc<Router> { Router::wobbly(delay, loss, rate, Duration::ZERO) }
+    /// Like Wi-Fi: every few milliseconds the air is somebody else's, and everything waits up to `wobble` longer, in order.
+    fn wobbly(delay: Duration, loss: u64, rate: f64, wobble: Duration) -> Arc<Router> {
+        let r = Arc::new(Router { doors: Mutex::default(), queue: Mutex::default(), delay, loss, rate, wobble, start: Instant::now(), last: Mutex::new(Instant::now()), busy: Mutex::new(Instant::now()), packets: AtomicU64::new(0), lost: AtomicU64::new(0), over: AtomicBool::new(false), shared: AtomicBool::new(false) });
         let me = r.clone();
         std::thread::spawn(move || while !me.over.load(SeqCst) {
             let next = { let mut q = me.queue.lock().unwrap(); if q.front().is_some_and(|p| p.0 <= Instant::now()) { q.pop_front() } else { None } };
@@ -41,7 +43,13 @@ impl Router {
                 let now = Instant::now();
                 let mut at = now;
                 if me.rate.is_finite() { let mut t = me.busy.lock().unwrap(); if *t > now + Duration::from_millis(60) { me.lost.fetch_add(1, SeqCst); continue } *t = (*t).max(now) + Duration::from_secs_f64(n as f64 / me.rate); at = *t }
-                me.queue.lock().unwrap().push_back((at + me.delay, out, real, b[..n].to_vec()));
+                let mut at = at + me.delay;
+                if !me.wobble.is_zero() {
+                    let slot = (now - me.start).as_millis() as u64 / 12;
+                    at += me.wobble.mul_f64((slot.wrapping_mul(0x9e3779b97f4a7c15) >> 48) as f64 / 65536.0);
+                    let mut l = me.last.lock().unwrap(); at = at.max(*l); *l = at;
+                }
+                me.queue.lock().unwrap().push_back((at, out, real, b[..n].to_vec()));
             }
         });
         s
@@ -119,6 +127,16 @@ fn far() {
         println!("{rtt} ms there and back:"); go(300, Some(Router::new(Duration::from_millis(rtt / 2), 0, f64::INFINITY)));
         println!("{rtt} ms, 100 Mbit line:"); go(60, Some(Router::new(Duration::from_millis(rtt / 2), 0, 12.5e6)));
         println!("{rtt} ms, 0.1% lost:"); go(150, Some(Router::new(Duration::from_millis(rtt / 2), 10, f64::INFINITY)));
+    }
+}
+
+/// A home's Wi-Fi: near, quick, never still, and it loses a few.
+#[test]
+#[ignore]
+fn wifi() {
+    for (mbit, wobble, loss) in [(400, 0, 0), (400, 15, 0), (400, 15, 5), (400, 15, 20), (400, 30, 20), (150, 15, 10), (150, 30, 20)] {
+        println!("{mbit} Mbit, up to {wobble} ms of wobble, {}% lost:", loss as f64 / 100.0);
+        go(200, Some(Router::wobbly(Duration::from_micros(1000), loss, mbit as f64 * 125_000.0, Duration::from_millis(wobble))));
     }
 }
 

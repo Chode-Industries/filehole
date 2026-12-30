@@ -10,7 +10,8 @@ pub const H: usize = 116;
 pub const MOST: usize = 49; // favourites, as 2.skin to 50.skin. 1.skin is the one that's on
 const BIGGEST: u64 = 16 << 20;
 
-pub struct Skin { sheets: std::collections::BTreeMap<String, wsz::DecodedBmp>, vis: Vec<[u8; 3]> }
+pub struct Skin { sheets: std::collections::BTreeMap<String, wsz::DecodedBmp>, vis: Vec<[u8; 3]>, /// For the page around it: what there's most of in its picture, and what its playlist writes with.
+    pub colours: [[u8; 3]; 3] }
 
 /// What the player shows.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -32,7 +33,16 @@ pub fn read(bytes: &[u8]) -> Option<Skin> {
     let s = wsz::parse_wsz_bytes(bytes).ok()?;
     s.bitmaps.get("main.bmp")?;
     let vis = s.text_sheets.get("viscolor.txt").map_or(vec![], |t| t.lines().filter_map(|l| { let mut n = l.split(',').map(|p| p.trim().split(|c: char| !c.is_ascii_digit()).next().unwrap_or("").parse::<u8>()); Some([n.next()?.ok()?, n.next()?.ok()?, n.next()?.ok()?]) }).take(24).collect());
-    Some(Skin { sheets: s.bitmaps, vis: if vis.len() >= 18 { vis } else { (0..24u8).map(|k| [80 + k * 7, 230 - k * 6, 40]).collect() } })
+    let list = |k: &str, or: [u8; 3]| s.text_sheets.get("pledit.txt").and_then(|t| t.lines().find_map(|l| { let (a, b) = l.split_once('=')?; if !a.trim().eq_ignore_ascii_case(k) { return None } let h = b.trim().trim_matches('"').trim_start_matches('#').get(..6)?; Some([0, 2, 4].map(|i| u8::from_str_radix(h.get(i..i + 2).unwrap_or(""), 16).unwrap_or(0))) })).unwrap_or(or);
+    let colours = [most(&s.bitmaps["main.bmp"].rgba), list("Normal", [0, 255, 0]), list("Current", [255, 255, 255])];
+    Some(Skin { colours, sheets: s.bitmaps, vis: if vis.len() >= 18 { vis } else { (0..24u8).map(|k| [80 + k * 7, 230 - k * 6, 40]).collect() } })
+}
+
+/// The colour there's most of, with the bright ones counting for a little more.
+fn most(rgba: &[u8]) -> [u8; 3] {
+    let mut bins = std::collections::HashMap::<[u8; 3], [f32; 4]>::new();
+    for p in rgba.chunks_exact(4) { let b = bins.entry([p[0] >> 5, p[1] >> 5, p[2] >> 5]).or_default(); for k in 0..3 { b[k] += f32::from(p[k]) } b[3] += 1.0 }
+    bins.values().map(|b| { let m = [b[0] / b[3], b[1] / b[3], b[2] / b[3]]; (b[3] * (1.0 + (m.iter().copied().fold(0.0, f32::max) - m.iter().copied().fold(255.0, f32::min)) / 90.0), m) }).max_by(|a, b| a.0.total_cmp(&b.0)).map_or([0; 3], |(_, m)| m.map(|v| v.round() as u8))
 }
 
 struct Face<'a> { skin: &'a Skin, px: Vec<u8> }
@@ -152,7 +162,7 @@ mod tests {
     fn draws_whatever_it_gets() {
         // A skin with a tiny main sheet and nothing else: the rest stays black, and nothing reaches outside.
         let info = policy::BmpInfo { width: 2, height: 1, bpp: 24, data_offset: 54, top_down: false };
-        let s = Skin { sheets: [("main.bmp".to_string(), wsz::DecodedBmp { info, rgba: vec![9; 8] })].into(), vis: vec![[1, 2, 3]; 24] };
+        let s = Skin { sheets: [("main.bmp".to_string(), wsz::DecodedBmp { info, rgba: vec![9; 8] })].into(), vis: vec![[1, 2, 3]; 24], colours: [[0; 3]; 3] };
         for mode in [Mode::Stop, Mode::Play, Mode::Pause] {
             let px = draw(&s, &Show { mode, title: "é…日本 ".repeat(90), part: 7.0, speed: 1e12, left: Some(1e12), volume: 9.0, tick: usize::MAX / 2, speeds: vec![5.0; 40], ..Default::default() });
             assert_eq!((px.len(), &px[..3]), (W * H * 4, &[9u8, 9, 9][..]));

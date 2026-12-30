@@ -8,6 +8,7 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.net.wifi.WifiManager;
 import android.os.IBinder;
 import android.os.PowerManager;
 
@@ -16,6 +17,7 @@ public final class Keep extends Service {
   private static boolean wanted, running;
   private static Keep now;
   private PowerManager.WakeLock awake;
+  private WifiManager.WifiLock radio;
 
   static void set(Context context, boolean on) {
     wanted = on;
@@ -37,6 +39,9 @@ public final class Keep extends Service {
       if (awake == null) {
         awake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "filehole:room");
         awake.acquire(6 * 3600 * 1000L);
+        // Otherwise the Wi-Fi radio naps between packets, which is slow for a file.
+        radio = getSystemService(WifiManager.class).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "filehole:room");
+        radio.acquire();
       }
     } catch (IllegalStateException e) { stop(); }
     if (!wanted) stop(); // it was over before Android got round to starting it
@@ -57,6 +62,8 @@ public final class Keep extends Service {
   private void sleep() {
     if (awake != null && awake.isHeld()) awake.release();
     awake = null;
+    if (radio != null && radio.isHeld()) radio.release();
+    radio = null;
   }
 
   @Override public void onDestroy() {

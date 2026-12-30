@@ -4,6 +4,7 @@ mod app;
 mod demo;
 mod hum;
 mod look;
+mod scene;
 mod skin;
 
 const HELP: &str = "\
@@ -29,11 +30,11 @@ fn main() -> eframe::Result {
             _ => link = app::find_link(&a),
         }
     }
-    let mut view = eframe::egui::ViewportBuilder::default().with_title("File Hole").with_inner_size([980.0, 680.0]).with_min_inner_size([560.0, 440.0]).with_app_id("file-hole").with_drag_and_drop(true);
+    let mut view = eframe::egui::ViewportBuilder::default().with_title("File Hole").with_inner_size([1120.0, 800.0]).with_min_inner_size([420.0, 480.0]).with_app_id("file-hole").with_drag_and_drop(true);
     if let Some(i) = look::icon() { view = view.with_icon(i) }
     let options = eframe::NativeOptions { viewport: view, centered: true, ..Default::default() };
     let quiet = demo.is_some();
-    let end = eframe::run_native("File Hole", options, Box::new(move |c| { look::dress(&c.egui_ctx); Ok(Box::new(app::App::new(link, demo))) }));
+    let end = eframe::run_native("File Hole", options, Box::new(move |c| { look::fonts(&c.egui_ctx); look::dress(&c.egui_ctx, look::OURS); Ok(Box::new(app::App::new(link, demo))) }));
     // Without a terminal nobody would see why nothing opened.
     if let (Err(e), false) = (&end, quiet) {
         rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title("File Hole").set_description(format!("The window can’t open on this computer: {e}\n\nPump Wagon, the terminal version, does the same things without a graphics driver.")).show();
