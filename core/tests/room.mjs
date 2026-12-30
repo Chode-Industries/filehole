@@ -89,7 +89,7 @@ const tests = {
   },
 
   async 'a sender that vanishes and comes back with the same files' () {
-    const h = await rustHost({}, B, C), s = rust(['join', await h.link(B)]); h.say('checking', { on: false }); await sleep(100); const k = (await h.room()).knocks[0]; if (k) h.say('letin', { key: k.key, code: (await s.room()).stage.code }); await s.until(x => x.stage === 'inside'); h.say('limit', { n: 4e6 })
+    const h = await rustHost({}, B, C), s = rust(['join', await h.link(B)]); const k = await h.until(x => x.knocks[0]), w = await s.until(x => x.stage.code && x.stage); h.say('letin', { key: k.key, code: w.code }); await s.until(x => x.stage === 'inside'); h.say('limit', { n: 4e6 })
     const dir = make({ 'one.bin': 10e6, 'two.bin': 15e6 }); s.say('send', { paths: [dir], to: [A], note: '' }); const t = await h.take('Walrus tapes'); await h.until(x => x.loads[0].done > 9e6)
     s.p.kill('SIGKILL'); await t.state('Waiting'); const had = (await h.room()).loads[0].done; assert.ok(had > 8e6, `kept ${had}`)
     h.say('open'); await h.until(x => x.link === 'Open'); const s2 = rust(['join', await h.link(B)]); const k2 = await h.until(x => x.knocks[0]), w2 = await s2.until(x => x.stage.code && x.stage); h.say('letin', { key: k2.key, code: w2.code }); await s2.until(x => x.stage === 'inside')
