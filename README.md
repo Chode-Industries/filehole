@@ -134,6 +134,20 @@ Needs [Rust](https://rustup.rs), a C compiler and CMake. The top of `phone/build
 
 Found a hole in it? Use **Report a vulnerability** under this repo's Security tab. For anything else, open an issue.
 
+## Who made it
+
+File Hole was built twice, by two people, and this is the best of both.
+
+**[Amery Martinat](https://github.com/AmeryMartinat)** is behind a huge part of it. His code, close to word for word:
+
+- the proof that checks every 16 KB as it arrives (`core/src/bao.rs`)
+- the guard for dangerous file names (`core/src/guard.rs`)
+- the hardened skin reader (`window/src/skin/wsz.rs` and `policy.rs`)
+
+And his designs, which the rest is built on: both sides locking in the door code before either is shown, picking it out of four, unfinished files that nobody can read after a crash, the small relay that can't see anything, and a direct QUIC connection instead of a browser's.
+
+He also took the first version apart and found 15 serious problems in it. That's why this one exists.
+
 ## Use it at your own risk
 
 File Hole comes as it is, with no warranty of any kind. Nobody who made it is responsible for what you send or receive with it, or for lost files, leaked data, or any other damage. You're responsible for having the right to share what you share, and for following the law where you are. This is an alpha: don't bet anyone's safety on it. The full terms are in `LICENSE-MIT` and `LICENSE-APACHE`.

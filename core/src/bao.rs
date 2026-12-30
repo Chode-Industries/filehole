@@ -1,3 +1,5 @@
+//! Proofs for pieces: 1 MB each, provable every 16 KB. By Amery Martinat, with his tests. Only the names it takes from his other crates are declared here.
+//!
 //! Keyed-BLAKE3 Merkle tree over one piece (at most 1 MiB), with independently
 //! provable 16 KiB groups.
 //!
@@ -22,11 +24,23 @@
 //! and the side of each one are fully determined, and verification accepts nothing
 //! else.
 
-use fh_core::{
-    CoreCryptoError, GROUP_SIZE, GROUPS_PER_PIECE, HashDigest, MAX_GROUP_PROOF_HASHES, PIECE_SIZE,
-};
+use subtle::ConstantTimeEq;
 
-use crate::ct::ct_eq32;
+pub const PIECE_SIZE: usize = 1 << 20;
+pub const GROUP_SIZE: usize = 16 << 10;
+pub const GROUPS_PER_PIECE: usize = PIECE_SIZE / GROUP_SIZE;
+pub const MAX_GROUP_PROOF_HASHES: usize = 6;
+
+/// A 32-byte hash.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct HashDigest(pub [u8; 32]);
+
+/// Why something didn't check out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CoreCryptoError { MalformedInput(&'static str), AuthenticationFailed }
+impl std::fmt::Display for CoreCryptoError { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "{self:?}") } }
+
+fn ct_eq32(a: &[u8; 32], b: &[u8; 32]) -> bool { a.ct_eq(b).into() }
 
 const TAG_LEAF: u8 = 0x00;
 const TAG_NODE: u8 = 0x01;
@@ -213,6 +227,7 @@ pub fn compute_piece_outboard(
 
 impl PieceOutboard {
     /// Number of groups in this piece.
+    #[cfg(test)]
     pub fn group_count(&self) -> usize {
         self.group_hashes.len()
     }
@@ -267,6 +282,36 @@ impl PieceOutboard {
         }
         Ok(GroupProof { sibling_hashes })
     }
+}
+
+/// The part of a frame for groups `first..first+n`: each group's bytes, then its proof.
+pub fn pack(piece: &[u8], tree: &PieceOutboard, first: u16, n: u16) -> Vec<u8> {
+    let mut out = Vec::with_capacity(n as usize * (GROUP_SIZE + 32 * MAX_GROUP_PROOF_HASHES));
+    for g in first..first + n {
+        let (Ok(p), Some(b)) = (tree.proof_for_group(g), piece.chunks(GROUP_SIZE).nth(g as usize)) else { break };
+        out.extend_from_slice(b);
+        for h in &p.sibling_hashes { out.extend_from_slice(&h.0) }
+    }
+    out
+}
+
+/// Takes such a part to bits and checks every group against the piece's root. None if anything at all is off.
+/// Gives (group, bytes) for each.
+pub fn unpack<'a>(hash_key: &[u8; 32], root: &[u8; 32], piece_len: u32, first: u16, mut part: &'a [u8]) -> Option<Vec<(u16, &'a [u8])>> {
+    let groups = group_count(piece_len).ok()?;
+    let (mut out, mut g) = (Vec::new(), first);
+    while !part.is_empty() {
+        let n = group_len(piece_len, g).ok()?;
+        let hashes = proof_len(groups, g as usize);
+        let (bytes, rest) = part.split_at_checked(n)?;
+        let (proof, rest) = rest.split_at_checked(hashes * 32)?;
+        let proof = GroupProof { sibling_hashes: proof.as_chunks::<32>().0.iter().map(|h| HashDigest(*h)).collect() };
+        verify_group_proof(hash_key, HashDigest(*root), piece_len, g, bytes, &proof).ok()?;
+        out.push((g, bytes));
+        part = rest;
+        g += 1;
+    }
+    (!out.is_empty()).then_some(out)
 }
 
 /// Verify that `group_bytes` is group `group_idx` of the piece with root
@@ -389,36 +434,6 @@ mod tests {
             assert!(group_len(len, groups as u16).is_err());
         }
         assert!(group_count(1_048_577).is_err());
-    }
-
-    #[test]
-    fn geometry_agrees_with_fh_core_for_every_non_empty_piece_shape() {
-        // Every group count 1..=64, at the first, middle and last byte of the last
-        // group, and every group index.
-        for groups in 1usize..=64 {
-            for tail in [1usize, GROUP_SIZE / 2, GROUP_SIZE] {
-                let len = ((groups - 1) * GROUP_SIZE + tail) as u32;
-                assert_eq!(
-                    group_count(len).unwrap(),
-                    usize::from(fh_core::group_count(len)),
-                    "len={len}"
-                );
-                for idx in 0..groups as u16 {
-                    assert_eq!(
-                        group_len(len, idx).ok(),
-                        fh_core::group_len(len, idx),
-                        "len={len} idx={idx}"
-                    );
-                    assert_eq!(
-                        Some(proof_len(groups, usize::from(idx))),
-                        fh_core::expected_proof_depth(len, idx).map(usize::from),
-                        "len={len} idx={idx}"
-                    );
-                }
-                assert_eq!(fh_core::group_len(len, groups as u16), None);
-                assert!(group_len(len, groups as u16).is_err());
-            }
-        }
     }
 
     #[test]
@@ -682,5 +697,27 @@ mod tests {
         longer.push(0);
         let b = compute_piece_outboard(&KEY, &longer).unwrap();
         assert_ne!(a.root, b.root);
+    }
+
+    #[test]
+    fn packed_and_unpacked() {
+        for len in [1usize, 16_384, 16_385, 100_000, 1_048_576] {
+            let data = piece(len);
+            let tree = compute_piece_outboard(&KEY, &data).unwrap();
+            let groups = tree.group_count() as u16;
+            for first in (0..groups).step_by(4) {
+                let n = 4.min(groups - first);
+                let p = pack(&data, &tree, first, n);
+                let got = unpack(&KEY, &tree.root.0, len as u32, first, &p).unwrap();
+                assert_eq!(got.len(), n as usize);
+                for (g, b) in &got { assert_eq!(*b, group_of(&data, *g as usize)) }
+                // In the wrong place, cut short, with something added, or with any bit changed: nothing.
+                if groups > 4 { assert!(unpack(&KEY, &tree.root.0, len as u32, first ^ 1, &p).is_none()) }
+                assert!(unpack(&KEY, &tree.root.0, len as u32, first, &p[..p.len() - 1]).is_none());
+                assert!(unpack(&KEY, &tree.root.0, len as u32, first, &[&p[..], &[0]].concat()).is_none());
+                for at in [0, p.len() / 2, p.len() - 1] { let mut q = p.clone(); q[at] ^= 4; assert!(unpack(&KEY, &tree.root.0, len as u32, first, &q).is_none()) }
+            }
+            assert!(unpack(&KEY, &tree.root.0, len as u32, 0, &[]).is_none());
+        }
     }
 }

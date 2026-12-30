@@ -1,10 +1,11 @@
 //! Resource-limit and format policy for untrusted `.wsz` skin archives.
+//!
+//! By Amery Martinat, changed here to look only at the sheets the player wears.
 
 use std::collections::HashSet;
 
 use thiserror::Error;
 
-use crate::safe_paths::{PathError, validate_single_path};
 
 /// Maximum total uncompressed bytes accepted from one skin archive.
 pub const MAX_UNPACKED_TOTAL: u64 = 16 * 1024 * 1024;
@@ -18,8 +19,18 @@ pub const MAX_COMPRESSION_RATIO: u64 = 1000;
 pub const MAX_BMP_DIM: u32 = 2048;
 /// Maximum UTF-8 text-sheet length in bytes.
 pub const MAX_TEXT_BYTES: usize = 64 * 1024;
-/// Highest valid numbered skin slot.
-pub const MAX_SKIN_SLOT: u8 = 50;
+
+/// Why an entry's name isn't a plain relative path.
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
+#[error("not a plain relative path")]
+pub struct PathError;
+
+/// Names are only ever used to find an entry: nothing from a skin is written anywhere. Still only plain relative ones are taken.
+fn plain_path(raw: &str) -> Result<String, PathError> {
+    let s = raw.replace('\\', "/");
+    let fine = !s.is_empty() && s.len() <= 512 && !s.chars().any(char::is_control) && s.split('/').all(|p| !p.is_empty() && p != "." && p != ".." && !p.contains(':'));
+    if fine { Ok(s) } else { Err(PathError) }
+}
 
 const COMPRESSION_RATIO_THRESHOLD: u64 = 4096;
 const BMP_HEADER_LEN: usize = 54;
@@ -78,15 +89,6 @@ pub enum SkinPolicyError {
     /// A BMP was shorter than its declared structures.
     #[error("truncated BMP input")]
     TruncatedBmp,
-    /// A text sheet exceeded 64 KiB.
-    #[error("text sheet exceeds 64 KiB")]
-    TextTooLarge,
-    /// A text sheet was not valid UTF-8.
-    #[error("text sheet is not valid UTF-8")]
-    InvalidTextEncoding,
-    /// A numbered skin slot was outside `1..=50`.
-    #[error("skin slot must be in 1..=50")]
-    InvalidSkinSlot,
 }
 
 /// The subset of BMP header fields needed by the skin renderer.
@@ -102,24 +104,6 @@ pub struct BmpInfo {
     pub data_offset: u32,
     /// Whether the source height was negative (top-down bitmap).
     pub top_down: bool,
-}
-
-/// A zero-trace numbered skin reference (no peer names, no timestamps).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SkinRef {
-    /// Numbered slot (`1..=50`); zero represents an unset default reference.
-    pub slot: u8,
-    /// Optional content digest of a local or opted-in museum skin (opaque bytes, never a peer name).
-    pub digest: Option<[u8; 16]>,
-}
-
-/// Preferences for the numbered skin collection (zero names, zero timestamps).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct NumberedSkinPrefs {
-    /// Skin references in the numbered collection.
-    pub skins: Vec<SkinRef>,
-    /// Whether the user explicitly opted into external museum fetches; `false` by default.
-    pub museum_opt_in: bool,
 }
 
 fn fold_name(value: &str) -> String {
@@ -159,8 +143,7 @@ pub fn validate_wsz_directory(entries: &[ZipEntryMeta]) -> Result<(), SkinPolicy
     let mut ranges = Vec::with_capacity(entries.len());
     let mut total_uncompressed = 0u64;
     for entry in entries {
-        let path = validate_single_path(&entry.name)?;
-        let normalized_name = path.as_relative_slash();
+        let normalized_name = plain_path(&entry.name)?;
         if !names.insert(fold_name(&normalized_name)) {
             return Err(SkinPolicyError::DuplicateName(entry.name.clone()));
         }
@@ -321,31 +304,6 @@ pub fn validate_bmp_header(bytes: &[u8]) -> Result<BmpInfo, SkinPolicyError> {
     })
 }
 
-/// Validate and borrow a UTF-8 text sheet no larger than 64 KiB.
-///
-/// # Errors
-///
-/// Returns [`SkinPolicyError`] if the sheet is too large or is not UTF-8.
-pub fn validate_text_sheet(bytes: &[u8]) -> Result<&str, SkinPolicyError> {
-    if bytes.len() > MAX_TEXT_BYTES {
-        return Err(SkinPolicyError::TextTooLarge);
-    }
-    std::str::from_utf8(bytes).map_err(|_| SkinPolicyError::InvalidTextEncoding)
-}
-
-/// Validate a numbered skin slot and return it unchanged.
-///
-/// # Errors
-///
-/// Returns [`SkinPolicyError::InvalidSkinSlot`] outside `1..=50`.
-pub fn validate_skin_slot(slot: u8) -> Result<u8, SkinPolicyError> {
-    if (1..=MAX_SKIN_SLOT).contains(&slot) {
-        Ok(slot)
-    } else {
-        Err(SkinPolicyError::InvalidSkinSlot)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -490,25 +448,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn validates_text_size_and_encoding() {
-        assert!(validate_text_sheet(&vec![b'a'; MAX_TEXT_BYTES + 1]).is_err());
-        assert!(validate_text_sheet(&[0xff]).is_err());
-        assert_eq!(validate_text_sheet(b"hello").ok(), Some("hello"));
-    }
-
-    #[test]
-    fn validates_skin_slot_bounds_and_defaults() {
-        assert_eq!(validate_skin_slot(1).ok(), Some(1));
-        assert_eq!(validate_skin_slot(MAX_SKIN_SLOT).ok(), Some(MAX_SKIN_SLOT));
-        assert!(validate_skin_slot(0).is_err());
-        assert!(validate_skin_slot(MAX_SKIN_SLOT + 1).is_err());
-
-        let skin = SkinRef::default();
-        assert_eq!(skin.slot, 0);
-        assert!(skin.digest.is_none());
-        let prefs = NumberedSkinPrefs::default();
-        assert!(prefs.skins.is_empty());
-        assert!(!prefs.museum_opt_in);
-    }
 }

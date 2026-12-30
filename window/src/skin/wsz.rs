@@ -2,18 +2,22 @@
 //!
 //! The parser deliberately treats the archive as untrusted input.  Directory
 //! validation is completed before any entry is unpacked, and all variable
-//! length reads use checked offsets and slices.
+//! length reads use checked offsets and slices. It only ever reads from memory.
+//!
+//! By Amery Martinat, changed here to look only at the sheets the player wears, and to unpack run-length sheets.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Read};
 
-use fh_core::skin::{
-    BmpInfo, MAX_ENTRIES, MAX_ENTRY_BYTES, MAX_UNPACKED_TOTAL, SkinPolicyError, ZipEntryMeta,
-    validate_bmp_header, validate_text_sheet, validate_wsz_directory,
+use super::policy::{
+    BmpInfo, MAX_BMP_DIM, MAX_ENTRIES, MAX_ENTRY_BYTES, MAX_TEXT_BYTES, MAX_UNPACKED_TOTAL, SkinPolicyError, ZipEntryMeta,
+    validate_bmp_header, validate_wsz_directory,
 };
 use flate2::read::DeflateDecoder;
 use thiserror::Error;
 
+/// The sheets the player draws, and the two texts with its colours.
+const WORN: [&str; 14] = ["main.bmp", "titlebar.bmp", "cbuttons.bmp", "text.bmp", "numbers.bmp", "nums_ex.bmp", "playpaus.bmp", "monoster.bmp", "volume.bmp", "balance.bmp", "posbar.bmp", "shufrep.bmp", "pledit.txt", "viscolor.txt"];
 const MAX_ARCHIVE_BYTES: usize = 16 * 1024 * 1024;
 const EOCD_MIN_LEN: usize = 22;
 const CENTRAL_HEADER_LEN: usize = 46;
@@ -53,9 +57,6 @@ pub enum WszError {
     /// An entry exceeded its declared size or one of the global unpack limits.
     #[error("inflate limit exceeded for {0}")]
     InflateLimitExceeded(String),
-    /// A text sheet was not valid UTF-8 after policy validation.
-    #[error("invalid text sheet encoding: {0}")]
-    InvalidTextEncoding(String),
     /// An underlying streaming decoder reported an I/O error.
     #[error("I/O error: {0}")]
     Io(#[from] io::Error),
@@ -78,6 +79,7 @@ pub struct ParsedWszSkin {
     /// Validated UTF-8 text sheets keyed by lowercase canonical relative path.
     pub text_sheets: BTreeMap<String, String>,
     /// Total bytes unpacked from all non-directory entries.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub total_unpacked: u64,
 }
 
@@ -125,32 +127,29 @@ pub fn parse_wsz_bytes(archive: &[u8]) -> Result<ParsedWszSkin, WszError> {
             return Err(WszError::MalformedZip("duplicate canonical entry path"));
         }
 
+        // Only what the player wears is unpacked at all. Cursors, readmes and the rest are never looked at.
+        let base = key.rsplit('/').next().unwrap_or("").to_owned();
+        if entry.directory || !WORN.contains(&base.as_str()) || bitmaps.contains_key(&base) || text_sheets.contains_key(&base) {
+            continue;
+        }
         let bytes = unpack_entry(archive, entry, central_offset, &mut total_unpacked)?;
         if ieee_crc32(&bytes) != entry.crc32 {
             return Err(WszError::CrcMismatch(entry.raw_name.clone()));
         }
-        if entry.directory {
-            continue;
-        }
 
-        match extension(&key) {
-            "bmp" => {
-                // Validation is intentionally a separate, preceding step: the
-                // decoder must never be called on an unvalidated header.
-                let info = validate_bmp_header(&bytes)?;
-                let rgba = decode_bmp(&bytes)?;
-                bitmaps.insert(key, DecodedBmp { info, rgba });
+        // A sheet that breaks a rule is left out, and the player shows nothing there. Real skins often have one that's odd.
+        if extension(&base) == "bmp" {
+            // Validation is intentionally a separate, preceding step: the
+            // decoder must never be called on an unvalidated header.
+            let bytes = plain_bmp(&bytes).unwrap_or(bytes);
+            if let Ok(info) = validate_bmp_header(&bytes) {
+                if let Ok(rgba) = decode_bmp(&bytes) {
+                    bitmaps.insert(base, DecodedBmp { info, rgba });
+                }
             }
-            "txt" | "ini" | "cur" | "xml" => {
-                validate_text_sheet(&bytes)?;
-                let text = String::from_utf8(bytes)
-                    .map_err(|_| WszError::InvalidTextEncoding(entry.raw_name.clone()))?;
-                text_sheets.insert(key, text);
-            }
-            _ => {
-                // Unknown entries have still been size-checked and CRC-checked;
-                // their contents are simply not retained.
-            }
+        } else if bytes.len() <= MAX_TEXT_BYTES {
+            // Old skins aren't UTF-8. Every byte is a character here, and only numbers and colours are read from it.
+            text_sheets.insert(base, bytes.iter().map(|&b| char::from(b)).collect());
         }
     }
 
@@ -159,6 +158,61 @@ pub fn parse_wsz_bytes(archive: &[u8]) -> Result<ParsedWszSkin, WszError> {
         text_sheets,
         total_unpacked,
     })
+}
+
+/// Winamp's own skin has run-length packed sheets (`BI_RLE8`). This writes such a sheet out as a plain one, which then goes through
+/// the same checks as every other. The room for it is set by the checked size, and nothing the runs say can reach outside it.
+fn plain_bmp(bytes: &[u8]) -> Option<Vec<u8>> {
+    if slice_at(bytes, 0, 2)? != BMP_MAGIC || u16_le_at(bytes, 28)? != 8 || u32_le_at(bytes, 30)? != 1 {
+        return None;
+    }
+    let (w, h) = (usize::try_from(i32_le_at(bytes, 18)?).ok()?, usize::try_from(i32_le_at(bytes, 22)?).ok()?);
+    let (start, most) = (usize::try_from(u32_le_at(bytes, 10)?).ok()?, MAX_BMP_DIM as usize);
+    if w == 0 || h == 0 || w > most || h > most || !(54..=4096).contains(&start) {
+        return None;
+    }
+    let (stride, mut out) = (w.next_multiple_of(4), bytes.get(..start)?.to_vec());
+    let size = stride * h;
+    out.resize(start + size, 0);
+    let (mut packed, mut x, mut y) = (bytes.get(start..)?.iter().copied(), 0_usize, 0_usize);
+    let mut set = |x: usize, y: usize, v: u8| {
+        if x < w && y < h {
+            if let Some(p) = out.get_mut(start + y * stride + x) {
+                *p = v;
+            }
+        }
+    };
+    // Every turn takes at least two bytes, so it ends with the file.
+    while let (Some(n), Some(v)) = (packed.next(), packed.next()) {
+        match (n, v) {
+            (0, 0) => (x, y) = (0, y + 1),
+            (0, 1) => break,
+            (0, 2) => (x, y) = (x + usize::from(packed.next()?), y + usize::from(packed.next()?)),
+            (0, n) => {
+                for _ in 0..n {
+                    set(x, y, packed.next()?);
+                    x += 1;
+                }
+                if n % 2 == 1 {
+                    packed.next();
+                }
+            }
+            (n, v) => {
+                for _ in 0..n {
+                    set(x, y, v);
+                    x += 1;
+                }
+            }
+        }
+        if y >= h {
+            break;
+        }
+    }
+    let total = u32::try_from(out.len()).ok()?;
+    out.get_mut(2..6)?.copy_from_slice(&total.to_le_bytes());
+    out.get_mut(30..34)?.copy_from_slice(&0_u32.to_le_bytes());
+    out.get_mut(34..38)?.copy_from_slice(&u32::try_from(size).ok()?.to_le_bytes());
+    Some(out)
 }
 
 fn slice_at(bytes: &[u8], offset: usize, len: usize) -> Option<&[u8]> {
@@ -1170,12 +1224,12 @@ mod tests {
             let bmp = valid_bmp();
             let text = b"pledit texture settings\n".to_vec();
             let entries = vec![
-                TestEntry::new("BITMAP.BMP", bmp.clone(), method),
+                TestEntry::new("skin/MAIN.BMP", bmp.clone(), method),
                 TestEntry::new("pledit.txt", text.clone(), method),
                 TestEntry::new("unknown.bin", vec![1, 2, 3], method),
             ];
             let parsed = parse_wsz_bytes(&make_zip(&entries)).unwrap();
-            let decoded = parsed.bitmaps.get("bitmap.bmp").unwrap();
+            let decoded = parsed.bitmaps.get("main.bmp").unwrap();
             assert_eq!(decoded.rgba.len(), 16);
             assert_eq!(
                 decoded.rgba.get(0..4).map(<[u8]>::to_vec),
@@ -1188,9 +1242,30 @@ mod tests {
             assert!(!parsed.bitmaps.contains_key("unknown.bin"));
             assert_eq!(
                 parsed.total_unpacked,
-                u64::try_from(bmp.len() + text.len() + 3).unwrap()
+                u64::try_from(bmp.len() + text.len()).unwrap()
             );
         }
+    }
+
+    #[test]
+    fn unpacks_runs_and_stays_inside() {
+        let make = |w: u32, h: u32, runs: &[u8]| {
+            let mut b = bmp_header(w, h, 8, u32::try_from(runs.len()).unwrap());
+            b[30] = 1;
+            b.extend_from_slice(runs);
+            b
+        };
+        // Five of 7, a new line, three single ones, the end.
+        let out = plain_bmp(&make(5, 2, &[5, 7, 0, 0, 0, 3, 1, 2, 3, 0, 0, 1])).unwrap();
+        assert_eq!(&out[54..], &[7, 7, 7, 7, 7, 0, 0, 0, 1, 2, 3, 0, 0, 0, 0, 0]);
+        // Runs that go on past the side, jumps far away, and files cut anywhere.
+        let wild = make(3, 2, &[255, 9, 255, 9, 0, 2, 255, 255, 255, 9, 0, 200, 1]);
+        for n in 0..=wild.len() {
+            if let Some(o) = plain_bmp(&wild[..n]) {
+                assert_eq!(o.len(), 54 + 8);
+            }
+        }
+        assert!(plain_bmp(&make(2049, 1, &[0, 1])).is_none() && plain_bmp(&make(u32::MAX, 1, &[0, 1])).is_none() && plain_bmp(&valid_bmp()).is_none());
     }
 
     #[test]
@@ -1217,7 +1292,7 @@ mod tests {
 
     #[test]
     fn stops_a_deflate_bomb_past_declared_length() {
-        let mut entry = TestEntry::new("bomb.txt", vec![b'A'; 128 * 1024], 8);
+        let mut entry = TestEntry::new("pledit.txt", vec![b'A'; 128 * 1024], 8);
         entry.declared_len = Some(1024);
         let error = expect_error(parse_wsz_bytes(&make_zip(&[entry])));
         assert!(matches!(error, WszError::InflateLimitExceeded(_)));
@@ -1230,22 +1305,21 @@ mod tests {
     }
 
     #[test]
-    fn rejects_large_bmp_during_policy_validation() {
+    fn leaves_out_large_bmp_during_policy_validation() {
         // No pixel buffer is supplied: a decoder ran before validation, this
         // would be a malformed-pixel error rather than the expected policy
         // error for the excessive dimension.
         let bmp = bmp_header(2049, 1, 24, 0);
-        let entries = vec![TestEntry::new("large.bmp", bmp, 0)];
-        let error = expect_error(parse_wsz_bytes(&make_zip(&entries)));
-        assert!(matches!(error, WszError::Policy(_)));
+        assert!(validate_bmp_header(&bmp).is_err());
+        let entries = vec![TestEntry::new("main.bmp", bmp, 0)];
+        assert!(parse_wsz_bytes(&make_zip(&entries)).unwrap().bitmaps.is_empty());
     }
 
     #[test]
-    fn rejects_text_over_64_kib() {
+    fn leaves_out_text_over_64_kib() {
         let text = vec![b'A'; 64 * 1024 + 1];
         let entries = vec![TestEntry::new("pledit.txt", text, 0)];
-        let error = expect_error(parse_wsz_bytes(&make_zip(&entries)));
-        assert!(matches!(error, WszError::Policy(_)));
+        assert!(parse_wsz_bytes(&make_zip(&entries)).unwrap().text_sheets.is_empty());
     }
 
     #[test]
@@ -1258,7 +1332,7 @@ mod tests {
         assert_eq!(
             parsed
                 .text_sheets
-                .get("skin/pledit.txt")
+                .get("pledit.txt")
                 .map(String::as_str),
             Some("ok\n")
         );

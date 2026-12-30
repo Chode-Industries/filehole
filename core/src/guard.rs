@@ -1,3 +1,4 @@
+//! The guard for file names, by Amery Martinat, with his tests. disk.rs cleans names its own way, and then they have to get past this.
 //! Hardening for untrusted relative paths and manifest-wide path collisions.
 
 use std::collections::{BTreeMap, HashSet};
@@ -5,7 +6,9 @@ use std::collections::{BTreeMap, HashSet};
 use thiserror::Error;
 use unicode_normalization::UnicodeNormalization;
 
-use crate::types::{MAX_ENCODED_PATH_BYTES, MAX_LAYOUT_ENTRIES, MAX_PATH_DEPTH};
+pub const MAX_ENCODED_PATH_BYTES: usize = 4096;
+pub const MAX_LAYOUT_ENTRIES: usize = 300_000;
+pub const MAX_PATH_DEPTH: usize = 64;
 
 const MAX_SEGMENT_BYTES: usize = 255;
 const RESERVED_DEVICE_NAMES: &[&str] = &[
@@ -187,6 +190,7 @@ impl PathTrie {
 
     /// Return whether this trie contains a terminal entry for `path`.
     #[must_use]
+    #[allow(dead_code)]
     pub fn contains(&self, path: &SafePath) -> bool {
         let mut node = self;
         for segment in path.segments() {
@@ -283,9 +287,7 @@ fn validate_prefix(raw: &str) -> Result<(), PathError> {
     }
 
     let mut chars = raw.chars();
-    if let (Some(first), Some(':')) = (chars.next(), chars.next())
-        && first.is_ascii_alphabetic()
-    {
+    if matches!((chars.next(), chars.next()), (Some(first), Some(':')) if first.is_ascii_alphabetic()) {
         return Err(PathError::DrivePrefix);
     }
     if raw.starts_with('/') || raw.starts_with('\\') {
