@@ -8,9 +8,11 @@
 
 Hello, comrade. Sit. Not near window.
 
-You want to give friend a file. Is normal. But first you must give file to big company, and company gives it to friend, and company keeps copy, for your convenience. There is form. There is account. Somewhere there is man with headphones, and now he also has your file.
+You want to give friend your recipe for bootleg vodka. Is normal. But first you must give recipe to big company.
 
-I grew up with man with headphones. He was not friend. So we made hole.
+Big company is really secret police. Same work, nicer logo. They inspect recipe. They copy recipe, for your convenience. They sell recipe. Now AI knows how vodka is made, and babushka gets nothing.
+
+I grew up with secret police. They at least wore coats. So we made hole.
 
 **No server. No account. No upload.** Room runs on device of person who opened it. Files go straight from one device to other, encrypted. When that person closes it, room is over for everyone. Ministry arrives, finds field. Very nice field.
 
@@ -35,7 +37,7 @@ On computer there is nothing to install, is one file. Everybody needs a copy, an
 
 ## How to use hole
 
-1. **Open it.** It makes up a name for you and for each person you invite. Today you are Comrade Cabbage-Soup. You were always Comrade Cabbage-Soup.
+1. **Open it.** It makes up a name for you and for each person you invite. Everyone is some kind of comrade. Today you are Comrade Cabbage-Soup. You were always Comrade Cabbage-Soup.
 2. **Send each person their link.** Works for one person, one time.
 3. **They knock.** They read you the code on their screen, and you pick it out of four. Wrong pick, they stay outside. Is like password at door of basement, but nobody must own basement.
 4. **Send files or folders.** Drop them on window, or press button. Other person chooses where they are saved.
@@ -156,3 +158,5 @@ This part is lawyer. Lawyer has no jokes.
 File Hole comes as it is, with no warranty of any kind. Nobody who made it is responsible for what you send or receive with it, or for lost files, leaked data, or any other damage. You're responsible for having the right to share what you share, and for following the law where you are. Don't bet anyone's safety on it. The full terms are in `LICENSE-MIT` and `LICENSE-APACHE`.
 
 MIT or Apache 2.0, whichever you like.
+
+<p align="center"><b>Glory to File Hole.</b></p>
