@@ -8,11 +8,13 @@
 
 Hello, comrade. Sit. Not near window.
 
-You want to give friend your recipe for bootleg vodka. Is normal. But first you must give recipe to big company.
+You want to give friend your recipe for bootleg vodka, and schematics for T-30. Is normal. But first you must give them to big company.
 
-Big company is really secret police. Same work, nicer logo. They inspect recipe. They copy recipe, for your convenience. They sell recipe. Now AI knows how vodka is made, and babushka gets nothing.
+Big company is really secret police. Same work, nicer logo. They inspect. They copy, for your convenience. They sell. Now AI knows how vodka is made, neighbour has tank, and babushka gets nothing.
 
-I grew up with secret police. They at least wore coats. So we made hole.
+I grew up with secret police. They at least wore coats. I made joke about coat, and got eleven years in gulag. Was good joke.
+
+In gulag they teach you one thing, which is digging. So we made hole.
 
 **No server. No account. No upload.** Room runs on device of person who opened it. Files go straight from one device to other, encrypted. When that person closes it, room is over for everyone. Ministry arrives, finds field. Very nice field.
 
@@ -52,7 +54,7 @@ On computer there is nothing to install, is one file. Everybody needs a copy, an
 - **Every piece is inspected** on arrival, 16 KB at a time, against proof from sender. Damaged or fake piece is thrown away and asked for again. No bribes
 - **More people, more speed.** When several get same thing, they pass on pieces they already have. Finally, collective that works
 - **It carries on.** If comrade falls out of window half way, what arrived is kept, and it continues when he is back, or when someone else has the rest. Always he was standing near window
-- **Pause, stop, and speed limit**
+- **Pause, stop, and speed limit.** In gulag was only one speed, and man with whistle
 - **Ask for a file.** Say what you would like. They can send it or say no. Nobody writes down that you asked
 - **Chat** in the room, never saved
 - **Close when done.** One switch, and it closes by itself when everything has arrived. Person who opened room stays until nobody needs them any more
@@ -61,7 +63,7 @@ On computer there is nothing to install, is one file. Everybody needs a copy, an
 
 - **A link for each person.** Used once, it is used up. Make a new one and old one is dead
 - **A code at the door**, two words and a number. Both sides lock in their part before either is shown, so man in the middle cannot steer it to match. You pick from four, so you must really listen
-- **Shut the portal** and nobody new can knock. Take someone off list and they are out. In my country also, but here is only a list
+- **Shut the portal** and nobody new can knock. Take someone off list and they are out. In gulag was other way: you are on list, you are in
 - **Made-up names**, so nobody has to use real one
 
 ### Keeping it from neighbours
@@ -73,11 +75,11 @@ On computer there is nothing to install, is one file. Everybody needs a copy, an
 - **Hide your address from the others.** Everything goes through a relay that somebody runs, and it cannot read any of it. Best kind of courier
 - **Stealth.** One switch, on the computer: hidden address, made-up names only, padded sizes, no sound, no skins, empty window title. Esc twice blanks the screen, for when supervisor walks past
 - **Careful with names.** Files cannot land outside folder you chose, whatever they are called, and names that are dangerous on Windows, Mac or Linux are made safe
-- **Nothing left behind.** No logs, no history and no settings, except skins you have starred. We checked under the bed
+- **Nothing left behind.** No logs, no history and no settings, except skins you have starred. In gulag, logs was whole job. Never again logs
 
 ### The window
 
-- Man with shovel digs pipe to whoever is getting your file. How far he has dug is how much has gone across. He is not paid. He likes it
+- Man with shovel digs pipe to whoever is getting your file. How far he has dug is how much has gone across. He learned in gulag. There he was also not paid, but here he likes it
 - Drag and drop, and your system's own windows for choosing files
 - **Hardened Winamp skin parser.** Yes. Really. Wears classic Winamp skins (`.wsz`), and the buttons work: play, pause, stop, eject, and volume slider is the speed limit. Star your favourites. But skin is zip file from stranger on internet, and in my country we know about gifts. So every size is limited and checked before it is opened, every picture is inspected, and nothing in a skin can run. Other programs protect your bank. We protect you from 1998
 - A llama hums when someone is at the door. Do not shoot llama. Llama is ours
@@ -91,7 +93,7 @@ On computer there is nothing to install, is one file. Everybody needs a copy, an
 ### The Android app
 
 - Open or join a room, send files or a folder, and what arrives goes to Downloads
-- Keeps the room going with the screen off
+- Keeps the room going with the screen off. Lights out, work continues. Is familiar
 - Tap or share a link to join. It asks for no access to your files, contacts or location. Imagine, an app that does not ask
 
 ## How two devices find each other
