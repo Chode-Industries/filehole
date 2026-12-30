@@ -50,7 +50,7 @@ impl Sim {
         for (n, v) in [("Comrade Turnip", 21.4), ("Comrade Radish", 14.8), ("Comrade Zeppelin", 8.9)] { s.join(n, v) }
         let me = s.room.me.clone();
         s.load("Holiday footage", 4210.0, &me, &[("Comrade Turnip", 0.45), ("Comrade Radish", 0.22), ("Comrade Zeppelin", 0.58)], State::Moving);
-        s.load("walrus_tapes.zip", 810.0, "Comrade Turnip", &[(&me, 0.67)], State::Moving);
+        s.load("tractor_manual.pdf", 810.0, "Comrade Turnip", &[(&me, 0.67)], State::Moving);
         s.load("cabin plans", 64.0, &me, &[("Comrade Radish", 1.0)], State::Done);
         let files = ["The one with the goat.mov", "The other one with the goat.mov", "Lake at dawn.mov", "Dave falls in.mov", "Dave falls in again.mov", "Sunburn, a study.jpg", "Map with our route on it.pdf"];
         s.room.loads[0].files = files.iter().enumerate().map(|(i, f)| (format!("Holiday footage/{f}"), [1410, 1220, 640, 512, 400, 21, 7][i] * MB as u64)).collect();
@@ -72,7 +72,7 @@ impl Sim {
         for i in 0..people.saturating_sub(1) { s.join(&if i < NAMES.len() { name(i) } else { format!("{} {}", name(i), i) }, 3.0 + (i * 7 % 23) as f64) }
         let me = s.room.me.clone();
         let states = [State::Moving, State::Moving, State::Done, State::Paused, State::Waiting, State::Checking, State::Refused, State::Saving, State::Stopped, State::Failed, State::Asked, State::Offered];
-        let kinds = ["Holiday footage", "walrus_tapes.zip", "cabin plans", "band practice.wav", "scans", "thesis_v9.docx", "Lake at dawn.mov"];
+        let kinds = ["Holiday footage", "tractor_manual.pdf", "cabin plans", "band practice.wav", "scans", "thesis_v9.docx", "Lake at dawn.mov"];
         let names: Vec<String> = s.room.people.iter().skip(1).map(|p| p.name.clone()).collect();
         if names.is_empty() { return s }
         for i in 0..loads {

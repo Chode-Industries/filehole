@@ -15,3 +15,8 @@ jobs:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - run: cargo test --locked -p hole-core --lib real_tor -- --ignored --nocapture
+      # A whole room: found through Tor, a file across, and nothing of Tor left on the disk.
+      - if: always()
+        run: cargo build --locked -p hole-core --example room
+      - if: always()
+        run: node core/tests/room.mjs world

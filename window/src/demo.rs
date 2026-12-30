@@ -8,8 +8,8 @@ pub fn room(which: &str) -> Room {
     r.people = vec![person("Comrade Cabbage-Soup", true, true, true, false)];
     if which == "alone" { r.people.push(person("Comrade Turnip", false, false, false, false)); return r }
     r.people.extend([person("Comrade Turnip", true, false, false, true), person("Comrade Gazebo", true, false, false, true), person("Comrade Sausage", false, false, false, false)]);
-    r.loads = vec![load("a", false, "T-30 schematics", "Comrade Turnip", 2_400_000_000, 1_310_000_000, State::Moving), load("b", true, "battleship_potemkin.mkv", "Comrade Gazebo", 810_000_000, 810_000_000, State::Done)];
-    r.chat = vec![Line { who: "Comrade Gazebo".into(), me: false, text: "is from 1925. no spoilers".into() }, Line { who: "Comrade Cabbage-Soup".into(), me: true, text: "good film. schematics are on the way".into() }];
+    r.loads = vec![load("a", false, "T-30 schematics", "Comrade Turnip", 2_400_000_000, 1_310_000_000, State::Moving), load("b", true, "tractor_manual.pdf", "Comrade Gazebo", 810_000_000, 810_000_000, State::Done)];
+    r.chat = vec![Line { who: "Comrade Gazebo".into(), me: false, text: "is definitely tractor".into() }, Line { who: "Comrade Cabbage-Soup".into(), me: true, text: "beautiful tractor. schematics are on the way".into() }];
     if which == "door" { r.knocks = vec![Knock { key: 1, name: "Comrade Sausage".into(), codes: ["copper pancake 42", "velvet anchor 17", "sleepy trumpet 88", "marble otter 30"].map(String::from), listed: true, taken: false }] }
     if which == "offer" { let mut l = load("c", true, "Vodka recipe", "Comrade Gazebo", 3_200_000_000, 0, State::Offered); l.count = 214; l.note = "from babushka, some pages are wet".into(); r.loads.insert(0, l) }
     r

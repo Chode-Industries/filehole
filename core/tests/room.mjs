@@ -67,8 +67,8 @@ const rustHost = async (env, ...names) => { const r = rust(['host', FH, A, ...na
 const SIZES = { 'one.bin': 3e6 + 7, 'deep/er/two é 🦙.bin': 9e6, 'deep/empty.txt': 0, 'tiny.bin': 11 }
 
 // A guest through its own link, let in once both see the same code.
-async function join (h, name, env = {}) {
-  const g = rust(['join', await h.link(name)], env), seen = await g.until(x => x.stage.code && x.stage), k = await h.until(x => x.knocks.find(k => k.name === name))
+async function join (h, name, env = {}, wait = 30000, up = r => r) {
+  const g = await up(rust(['join', await h.link(name)], env)), seen = await g.until(x => x.stage.code && x.stage, wait), k = await h.until(x => x.knocks.find(k => k.name === name))
   assert.ok(k.codes.includes(seen.code) && k.codes.length === 4); h.say('letin', { key: k.key, code: seen.code }); await g.until(x => x.stage === 'inside' && x.me === name); return g
 }
 const arrived = async (h, id) => h.until(x => x.loads.find(l => l.id === id && l.to.every(t => t[1] === 'Done')), 60000)
@@ -180,6 +180,15 @@ const tests = {
     const h2 = await rustHost({}, B), g2 = await join(h2, B, env); g2.say('hiding', { on: false }); await sleep(2500); assert.ok((await h2.room()).people.every(p => !p.direct)); close()
   },
 
+  // The real Tor and the real trackers: `node core/tests/room.mjs world`
+  async 'world: found through the Tor inside, on the real network' () {
+    const at = path.join(tmp, 'tor'), env = { TOR: '1', TMPDIR: at, TEMP: at, TMP: at }; fs.mkdirSync(at); const h = rust(['host', FH, A, B], env)
+    const up = async r => { for (;;) { try { await r.room(); return r } catch (e) { if (r.p.exitCode !== null) throw e } } } // quiet until Tor knows the network
+    await up(h); await h.until(x => x.stage === 'inside', 130000); assert.equal(fs.readdirSync(at).filter(f => f.startsWith('filehole-tor-')).length, 1); h.say('open'); await h.until(x => x.link === 'Open', 60000)
+    const g = await join(h, B, env, 180000, up); await g.until(x => x.allDirect, 60000); const dir = make({ 'one.bin': 3e6 }); h.say('send', { paths: list(dir), to: [B], note: '' }); const got = await g.take('one.bin'); await got.state('Done'); assert.deepEqual(sums(got.folder), sums(dir))
+    h.say('end'); await Promise.all([h.gone, g.gone]); assert.deepEqual(fs.readdirSync(at).filter(f => f.startsWith('filehole-tor-')), [], 'nothing of Tor is left')
+  },
+
   async 'here: a link that names another door gets nowhere' () {
     const h = await rustHost({}, B), l = await h.link(B), g = rust(['join', l.replace(/&d=[\w-]{22}/, '&d=' + 'A'.repeat(22))]); await sleep(5000); assert.equal((await g.room()).stage, 'connecting'); assert.ok(!(await h.room()).knocks.length)
   },
@@ -206,9 +215,9 @@ const tests = {
 
 let failed = 0
 const way = process.env.WAY || 'here' // here: at the host's own computer. relay: on a relay
-if (process.env.FH) ; else if (way === 'relay') await startRelay(); else await startTracker()
+if (only === 'world') FH = 'here'; else if (process.env.FH) ; else if (way === 'relay') await startRelay(); else await startTracker()
 for (const [name, run] of Object.entries(tests)) {
-  if (!name.includes(only) || (name.startsWith('relay:') && !relay) || (name.startsWith('here:') && !tracker) || (name.startsWith('hidden:') && tracker)) continue
+  if (!name.includes(only) || (name.startsWith('relay:') && !relay) || (name.startsWith('here:') && !tracker) || (name.startsWith('hidden:') && tracker) || (name.startsWith('world:') && only !== 'world')) continue
   const t = Date.now()
   try { await run(); console.log('ok  ', name, `(${Date.now() - t} ms)`) } catch (e) { failed++; console.log('FAIL', name, '\n', e.stack.split('\n').slice(0, 60).join('\n')) }
   for (const p of people.splice(0)) { await p.close?.().catch(() => {}); p.p.kill(); await p.gone }
