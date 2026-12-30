@@ -153,6 +153,6 @@ Found a hole in hole? Do not write it on wall. Use **Report a vulnerability** un
 
 This part is lawyer. Lawyer has no jokes.
 
-File Hole comes as it is, with no warranty of any kind. Nobody who made it is responsible for what you send or receive with it, or for lost files, leaked data, or any other damage. You're responsible for having the right to share what you share, and for following the law where you are. This is an alpha: don't bet anyone's safety on it. The full terms are in `LICENSE-MIT` and `LICENSE-APACHE`.
+File Hole comes as it is, with no warranty of any kind. Nobody who made it is responsible for what you send or receive with it, or for lost files, leaked data, or any other damage. You're responsible for having the right to share what you share, and for following the law where you are. Don't bet anyone's safety on it. The full terms are in `LICENSE-MIT` and `LICENSE-APACHE`.
 
 MIT or Apache 2.0, whichever you like.

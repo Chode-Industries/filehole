@@ -11,4 +11,4 @@ The same rooms work on Windows, Linux and macOS.
 
 To find each other, both devices go to a public torrent tracker and a STUN server. They see that two internet addresses met, but no names, files or keys. People you connect to directly can see your internet address. You can go to the tracker through Tor with Orbot, or hide your address with a relay.
 
-It comes as it is, with no warranty. This is an alpha: don't bet anyone's safety on it.
+It comes as it is, with no warranty. Don't bet anyone's safety on it.

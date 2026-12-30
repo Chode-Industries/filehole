@@ -1,0 +1,1 @@
+1.0. The same as alpha 2, tested and without the alpha.

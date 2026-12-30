@@ -7,7 +7,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); root=$(dirname "$here"); app="$here/app"
 T=${FILEHOLE_ANDROID_TOOLS:-$(dirname "$root")/tools/android}; mkdir -p "$T/fetched"
-VERSION_NAME=$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -1) VERSION_CODE=1001
+VERSION_NAME=$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -1) VERSION_CODE=1002
 mode=${1:-app}; stage_dir=${2:-}
 umask 022
 
