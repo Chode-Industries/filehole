@@ -16,7 +16,7 @@ I grew up with secret police. Ours at least wore coats. I made joke about coat, 
 
 In gulag they teach you one thing, which is digging. So we made hole.
 
-**No server. No account. No upload.** Not even Potemkin server. Room runs on device of person who opened it. Files go straight from one device to other, encrypted. When that person closes it, room is over for everyone. Ministry arrives, finds field. Very nice field.
+**No server. No account. No upload.** Room runs on device of person who opened it. Files go straight from one device to other, encrypted. When that person closes it, room is over for everyone. Ministry arrives, finds field. Very nice field.
 
 <p align="center">
   <img src="docs/window.png" width="620" alt="The desktop window: he is digging a pipe to Comrade Turnip, with the people in the room beside him">
