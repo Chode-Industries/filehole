@@ -35,7 +35,7 @@ In gulag they teach you one thing, which is digging. So we made hole.
 | **Android 10 and up** | `File-Hole.apk` |
 | **macOS** | [Build it yourself](#build-it) for now |
 
-All on [releases page](../../releases), with checksums. Check them. Trust is for people who have not met people.
+All on [releases page](../../releases), with checksums. Check them. Trust is for people who have not met people. `LICENCES.txt` there lists everything we built with, and who made it. We steal nothing. We have already seen that prison.
 
 On computer there is nothing to install, is one file. Everybody needs a copy, and any of them can join any other.
 
