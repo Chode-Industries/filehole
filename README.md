@@ -89,6 +89,7 @@ On computer there is nothing to install, is one file. Everybody needs a copy, an
 - Same rooms, in a terminal, with keyboard
 - Two looks: a quiet one, and a swamp at night where your files travel through hoses of a pump wagon. `g` switches
 - Themes, 16 to 16 million colours, and it works over SSH
+- **Needs terminal. Any terminal.** PowerShell is fine, if you like blue room with no chairs. Comrade Amery makes better one, [Pirogue](https://github.com/swamp-soft/pirogue): tabs, colours, and it leaves your own shell alone. In gulag, terminal was where train stopped
 
 ### The Android app
 
