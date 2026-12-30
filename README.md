@@ -79,7 +79,7 @@ On computer there is nothing to install, is one file. Everybody needs a copy, an
 
 ### The window
 
-- Man with shovel cannot be identified. Balaclava is from grandmother, so has pompom. When there is nothing to dig, he squats in yard and smokes. When you send file, he hops in hole and digs pipe to whoever is getting it, and how far he has dug is how much has gone across. He learned in gulag. There he was also not paid, but here he likes it. Tracksuit has two stripes. Three stripes is lawyer
+- Man with shovel is gas cap of Lada. Lada is gone. He does not talk about it, and you cannot prove it, because of balaclava. Balaclava is from grandmother, so has pompom. When there is nothing to dig, he squats in yard and smokes. When you send file, he hops in hole and digs pipe to whoever is getting it, and how far he has dug is how much has gone across. He learned in gulag. There he was also not paid, but here he likes it. Tracksuit has two stripes. Three stripes is lawyer
 - Drag and drop, and your system's own windows for choosing files
 - **Hardened Winamp skin parser.** Yes. Really. Wears classic Winamp skins (`.wsz`), and the buttons work: play, pause, stop, eject, and volume slider is the speed limit. Star your favourites. But skin is zip file from stranger on internet, and in my country we know about gifts. So every size is limited and checked before it is opened, every picture is inspected, and nothing in a skin can run. Other programs protect your bank. We protect you from 1998
 - A llama hums when someone is at the door. Do not shoot llama. Llama is ours
