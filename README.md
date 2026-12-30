@@ -2,8 +2,6 @@
   <img src="docs/digging.gif" width="560" alt="He squats and smokes behind the wire, hops into the hole, and digs a pipe from yours to theirs. Your files go through it">
 </p>
 
-<p align="center"><i>Sign says resort. Is Potemkin resort. Hole is real.</i></p>
-
 <h1 align="center">File Hole</h1>
 
 <p align="center">You dig hole. Friend comes to hole. Files go through hole. Hole is gone.<br>There was never hole.<br><br>Free and open source, by <b>Chode Industries</b>.</p>
