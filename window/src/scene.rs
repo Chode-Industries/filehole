@@ -1,4 +1,4 @@
-//! The picture. He sits in the hole and looks at your mouse. When something moves he takes his shovel and digs the pipe, from
+//! The picture. He squats by the hole and looks at your mouse. When something moves he takes his shovel and digs the pipe, from
 //! whoever sends it to whoever gets it: how far he has come is how much has gone across.
 use crate::look::{bold, paint};
 use eframe::egui::{self, pos2, vec2, Color32, ColorImage, FontId, Mesh, Pos2, Rect, Shape, Stroke, TextureHandle, TextureOptions, Ui, Vec2};
@@ -11,7 +11,7 @@ const BLACK: Color32 = rgb(0x0a, 0x0b, 0x0d);
 const GOLD: Color32 = rgb(0xff, 0xc2, 0x4b);
 const ALL: Rect = Rect { min: Pos2::ZERO, max: pos2(1.0, 1.0) };
 
-pub struct Scene { back: TextureHandle, front: TextureHandle, idle: TextureHandle, ground: TextureHandle, guy: TextureHandle, shovel: TextureHandle }
+pub struct Scene { idle: TextureHandle, ground: TextureHandle, guy: TextureHandle, hat: TextureHandle, shovel: TextureHandle }
 
 /// What he's digging.
 pub struct Dig<'a> { pub part: f32, pub from: &'a str, pub to: &'a str, /// Not when it's paused.
@@ -47,14 +47,14 @@ fn way(p: f32) -> (Pos2, f32) {
 
 impl Scene {
     pub fn new(ctx: &egui::Context) -> Option<Scene> {
-        Some(Scene { back: picture(ctx, "back", include_bytes!("art/back.png"))?, front: picture(ctx, "front", include_bytes!("art/front.png"))?, idle: picture(ctx, "idle", include_bytes!("art/idle.png"))?, ground: picture(ctx, "ground", include_bytes!("art/ground.png"))?, guy: picture(ctx, "guy", include_bytes!("art/guy.png"))?, shovel: picture(ctx, "shovel", include_bytes!("art/shovel.png"))? })
+        Some(Scene { idle: picture(ctx, "idle", include_bytes!("art/idle.png"))?, ground: picture(ctx, "ground", include_bytes!("art/ground.png"))?, guy: picture(ctx, "guy", include_bytes!("art/guy.png"))?, hat: picture(ctx, "hat", include_bytes!("art/hat.png"))?, shovel: picture(ctx, "shovel", include_bytes!("art/shovel.png"))? })
     }
 
     pub fn show(&self, ui: &mut Ui, dig: Option<Dig>) {
         let w = ui.available_width().min(620.0);
         let k = w / 640.0;
         // There's nothing but sky over the ground, so that much of it is left out.
-        let sky = if dig.is_some() { 66.0 * k } else { 0.0 };
+        let sky = if dig.is_some() { 44.0 * k } else { 0.0 };
         let mut r = ui.vertical_centered(|ui| ui.allocate_exact_size(vec2(w, 450.0 * k - sky), egui::Sense::hover()).0).inner;
         r.min.y -= sky;
         if !ui.is_rect_visible(r) { return }
@@ -64,19 +64,23 @@ impl Scene {
     /// Both his eyes: where they are, how big, and where they look, turned by `turn` around `middle`.
     fn eyes(&self, ui: &Ui, middle: Pos2, turn: f32, scale: f32, look: impl Fn(Pos2) -> Vec2) {
         let (sin, cos) = turn.sin_cos();
-        for (x, y, r) in [(-60.0f32, -112.0f32, 62.0f32), (66.0, -122.0, 74.0)] {
+        for (x, y, r) in [(-68.0f32, -114.0f32, 68.0f32), (74.0, -120.0, 78.0)] {
             let eye = middle + vec2(x * cos - y * sin, x * sin + y * cos) * scale;
-            let at = eye + look(eye) * r * 0.4 * scale;
-            ui.painter().circle_filled(at, r * 0.44 * scale, BLACK);
-            ui.painter().circle_filled(at - vec2(0.14, 0.17) * r * scale, r * 0.13 * scale, Color32::WHITE);
+            let at = eye + look(eye) * r * 0.28 * scale;
+            ui.painter().circle_filled(at, r * 0.58 * scale, BLACK);
+            ui.painter().circle_filled(at - vec2(0.18, 0.2) * r * scale, r * 0.19 * scale, Color32::WHITE);
+            ui.painter().circle_filled(at + vec2(0.2, 0.2) * r * scale, r * 0.09 * scale, Color32::WHITE);
         }
     }
 
+    /// Him, or just his hat, which goes on after his eyes.
+    fn head(&self, ui: &Ui, t: &TextureHandle, middle: Pos2, scale: f32, turn: f32) { turned(ui.painter(), t, middle, vec2(0.0, 125.0) * scale, vec2(460.0, 530.0) * scale, turn) }
+
     fn sit(&self, ui: &Ui, r: Rect, k: f32) {
-        for t in [&self.back, &self.idle] { ui.painter().image(t.id(), r, ALL, Color32::WHITE); }
+        ui.painter().image(self.idle.id(), r, ALL, Color32::WHITE);
         let mouse = ui.ctx().pointer_hover_pos();
-        self.eyes(ui, r.min + vec2(316.0, 268.0) * k, (-10f32).to_radians(), 0.8 * k, |eye| match mouse { Some(m) if (m - eye).length() > 1.0 => (m - eye).normalized() * ((m - eye).length() / 140.0).min(1.0), _ => vec2(0.35, 0.55) });
-        ui.painter().image(self.front.id(), r, ALL, Color32::WHITE);
+        self.eyes(ui, r.min + vec2(430.0, 262.0) * k, 0.0, 0.58 * k, |eye| match mouse { Some(m) if (m - eye).length() > 1.0 => (m - eye).normalized() * ((m - eye).length() / 140.0).min(1.0), _ => vec2(-0.55, 0.45) });
+        self.head(ui, &self.hat, r.min + vec2(430.0, 262.0) * k, 0.58 * k, 0.0);
     }
 
     fn dig(&self, ui: &Ui, r: Rect, k: f32, d: &Dig) {
@@ -87,7 +91,7 @@ impl Scene {
         let at = 0.05 + d.part.clamp(0.0, 1.0) * 0.86;
         let (here, turn) = way(at);
         p.image(self.ground.id(), r, ALL, Color32::WHITE);
-        let name = |s: &str, end: bool| { let g = p.layout_no_wrap(crate::look::short(s, 22), FontId::new(21.0 * k.max(0.7), bold()), paint().ink); let x = if end { r.right() - 8.0 * k - g.size().x } else { r.left() + 8.0 * k }; p.galley(pos2(x, r.top() + 98.0 * k - g.size().y), g, paint().ink); };
+        let name = |s: &str, end: bool| { let g = p.layout_no_wrap(crate::look::short(s, 22), FontId::new(21.0 * k.max(0.7), bold()), paint().ink); let x = if end { r.right() - 8.0 * k - g.size().x } else { r.left() + 8.0 * k }; p.galley(pos2(x, r.top() + 68.0 * k - g.size().y), g, paint().ink); };
         name(d.from, false); name(d.to, true);
         // The pipe so far.
         let line: Vec<Pos2> = (0..=90).map(|i| on(way(at * i as f32 / 90.0).0)).collect();
@@ -113,11 +117,12 @@ impl Scene {
         // Himself, and what he throws over his shoulder.
         let swing = if done { 0.0 } else { (t * 7.0).sin() };
         if !done { p.circle_filled(on(here), 50.0 * k, BLACK); }
-        let middle = here + vec2(0.0, 8.0 + if done { -46.0 } else { swing.abs() * 2.0 });
+        let middle = here + vec2(0.0, 8.0 + if done { -30.0 } else { swing.abs() * 2.0 });
         let lean = swing * 0.07;
-        turned(p, &self.guy, on(middle), vec2(0.0, 45.0) * 0.33 * k, vec2(400.0, 340.0) * 0.33 * k, lean);
+        self.head(ui, &self.guy, on(middle), 0.33 * k, lean);
         let look = if done { vec2(0.0, 0.2) } else { let v = Vec2::angled(turn); vec2(v.x * 0.9 + 0.1, if v.y.abs() < 0.3 { 0.35 } else { v.y * 0.9 }) };
         self.eyes(ui, on(middle), lean, 0.33 * k, |_| look);
+        self.head(ui, &self.hat, on(middle), 0.33 * k, lean);
         if done { return }
         if d.busy { for i in 0..6 {
             let (f, wide) = ((t * 1.6 + i as f32 / 6.0).fract(), 30.0 + i as f32 * 9.0);
