@@ -7,7 +7,8 @@ use std::fs::{File, TryLockError};
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 use tokio::runtime::Runtime;
 use tor_rtcompat::PreferredRuntime;
@@ -32,11 +33,14 @@ impl Tor {
         // Tor itself, or as part of an open Tor Browser.
         if let Some(a) = [9050, 9150].map(|p| SocketAddr::from((Ipv4Addr::LOCALHOST, p))).into_iter().find(answers) { return Ok(Tor::Near(a)) }
         let mut one = ONE.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(t) = one.upgrade() { return Ok(Tor::Inside(t)) }
+        if let Some(t) = one.upgrade().filter(|t| t.live().is_some()) { return Ok(Tor::Inside(t)) }
         let t = Arc::new(Inside::start(&std::env::temp_dir())?);
         *one = Arc::downgrade(&t);
         Ok(Tor::Inside(t))
     }
+
+    /// For as long as a room needs it. When the last of these goes Tor stops, whoever else still has a line.
+    pub fn stay(&self) -> Stay { Stay(match self { Tor::Inside(t) => { t.rooms.fetch_add(1, SeqCst); Some(t.clone()) } _ => None }) }
 
     /// A line to there. Every one takes a way of its own, so they can't be told to be the same person's.
     pub(crate) fn line(&self, place: &Place) -> Option<TcpStream> { match self { Tor::Near(a) => near(*a, place), Tor::Inside(t) => t.line(&place.host, place.port) } }
@@ -73,7 +77,21 @@ fn near(tor: SocketAddr, place: &Place) -> Option<TcpStream> {
     Some(s)
 }
 
-pub struct Inside { client: Option<Arc<TorClient<PreferredRuntime>>>, rt: Option<Runtime>, _home: Home }
+pub struct Stay(Option<Arc<Inside>>);
+impl Drop for Stay { fn drop(&mut self) { if let Some(t) = self.0.take().filter(|t| t.rooms.fetch_sub(1, SeqCst) == 1) { t.stop() } } }
+
+struct Live { client: Arc<TorClient<PreferredRuntime>>, rt: Runtime, home: Home }
+pub struct Inside { live: Mutex<Option<Live>>, rooms: AtomicUsize }
+
+/// For the end of the program: whatever still runs stops, and nothing of it stays on the disk.
+pub fn finish() {
+    if let Some(t) = ONE.try_lock().ok().and_then(|o| o.upgrade()) { t.stop() }
+    let left: Vec<PathBuf> = HOMES.lock().map(|mut h| h.drain(..).collect()).unwrap_or_default();
+    for d in left { clear(&d) }
+}
+/// The folders of this program.
+static HOMES: Mutex<Vec<PathBuf>> = Mutex::new(vec![]);
+fn clear(d: &Path) { for _ in 0..20 { if std::fs::remove_dir_all(d).is_ok() || !d.exists() { return } std::thread::sleep(Duration::from_millis(50)) } }
 
 impl Inside {
     fn start(at: &Path) -> Result<Inside, String> {
@@ -88,16 +106,19 @@ impl Inside {
         let c = c.build().map_err(|_| NO)?;
         let client = rt.block_on(async { tokio::time::timeout(FIRST, TorClient::create_bootstrapped(c)).await });
         match client {
-            Ok(Ok(client)) => Ok(Inside { client: Some(client), rt: Some(rt), _home: home }),
+            Ok(Ok(client)) => Ok(Inside { live: Mutex::new(Some(Live { client, rt, home })), rooms: AtomicUsize::new(0) }),
             _ => { rt.shutdown_timeout(Duration::from_secs(1)); Err(format!("{NO}This network may be blocking it. Try again, or turn it off and find each other without it.")) }
         }
     }
 
     /// Our end is an ordinary socket on this computer, with Tor's stream behind it. Nobody else gets in between: only we know the number.
     fn line(&self, host: &str, port: u16) -> Option<TcpStream> {
-        let (client, rt) = (self.client.as_ref()?.isolated_client(), self.rt.as_ref()?);
+        let (client, rt) = self.live().as_ref().map(|l| (l.client.isolated_client(), l.rt.handle().clone()))?;
         let to = (host.to_string(), port);
-        let far: DataStream = rt.block_on(async { tokio::time::timeout(PATIENCE, client.connect(to)).await }).ok()?.ok()?;
+        // If Tor stops meanwhile, so does this.
+        let (tx, rx) = std::sync::mpsc::channel();
+        rt.spawn(async move { if let Ok(Ok(s)) = tokio::time::timeout(PATIENCE, client.connect(to)).await { let _ = tx.send(s); } });
+        let far: DataStream = rx.recv().ok()?;
         let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).ok()?;
         let ours = TcpStream::connect(l.local_addr().ok()?).ok()?;
         let me = ours.local_addr().ok()?;
@@ -113,12 +134,16 @@ impl Inside {
         Some(ours)
     }
 }
-impl Drop for Inside {
-    fn drop(&mut self) {
-        self.client = None;
-        if let Some(rt) = self.rt.take() { rt.shutdown_timeout(Duration::from_secs(1)) }
+impl Inside {
+    fn live(&self) -> MutexGuard<'_, Option<Live>> { self.live.lock().unwrap_or_else(|e| e.into_inner()) }
+    fn stop(&self) {
+        let Some(Live { client, rt, home }) = self.live().take() else { return };
+        drop(client);
+        rt.shutdown_timeout(Duration::from_millis(700));
+        drop(home);
     }
 }
+impl Drop for Inside { fn drop(&mut self) { self.stop() } }
 
 /// Its folder. Whoever has the lock is using it.
 struct Home { dir: PathBuf, lock: Option<File> }
@@ -130,6 +155,7 @@ impl Home {
         #[cfg(unix)]
         std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
         b.create(&dir)?;
+        if let Ok(mut h) = HOMES.lock() { h.push(dir.clone()) }
         let lock = File::create(dir.join("lock"))?;
         let _ = lock.try_lock();
         Ok(Home { dir, lock: Some(lock) })
@@ -138,11 +164,12 @@ impl Home {
 impl Drop for Home {
     fn drop(&mut self) {
         self.lock = None; // Windows keeps a file that's open
-        for _ in 0..20 { if std::fs::remove_dir_all(&self.dir).is_ok() || !self.dir.exists() { return } std::thread::sleep(Duration::from_millis(50)) }
+        clear(&self.dir);
+        if let Ok(mut h) = HOMES.lock() { h.retain(|d| *d != self.dir) }
     }
 }
 /// What a crash left behind.
-fn sweep(at: &Path) {
+pub(crate) fn sweep(at: &Path) {
     for d in std::fs::read_dir(at).into_iter().flatten().flatten().filter(|d| d.file_name().to_str().is_some_and(|n| n.starts_with(NAME)) && d.file_type().is_ok_and(|t| t.is_dir())) {
         let free = match File::open(d.path().join("lock")) { Ok(f) => !matches!(f.try_lock(), Err(TryLockError::WouldBlock)), Err(_) => true };
         if free { let _ = std::fs::remove_dir_all(d.path()); }
@@ -183,8 +210,12 @@ mod tests {
             let yes = crate::socket::reaches(&url, Some(tor.clone()));
             println!("{url}: {} after {:?}", if yes { "answers" } else { "no answer" }, t.elapsed());
         }
-        drop(tor);
-        assert_eq!(std::fs::read_dir(&at).unwrap().count(), 0, "nothing left behind");
+        let (one, two) = (tor.stay(), tor.stay());
+        drop(one);
+        assert_eq!(std::fs::read_dir(&at).unwrap().count(), 1, "someone still needs it");
+        drop(two);
+        assert_eq!(std::fs::read_dir(&at).unwrap().count(), 0, "nothing left behind, even with a line still open");
+        assert!(!crate::socket::reaches("wss://tracker.webtorrent.dev/", Some(tor)));
         std::fs::remove_dir_all(&at).unwrap();
     }
 }

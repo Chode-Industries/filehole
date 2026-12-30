@@ -17,7 +17,7 @@ const TICK: Duration = Duration::from_millis(50);
 const FRESH: Duration = Duration::from_millis(250); // how often numbers change on the screen
 const LONGEST: usize = 4 << 20;
 
-fn say(v: &Value) { let mut o = std::io::stdout().lock(); if writeln!(o, "{v}").and_then(|()| o.flush()).is_err() { std::process::exit(0) } }
+fn say(v: &Value) { let mut o = std::io::stdout().lock(); if writeln!(o, "{v}").and_then(|()| o.flush()).is_err() { hole_core::finish(); std::process::exit(0) } }
 
 /// Questions about names that the app is looking up.
 static ASKED: LazyLock<Mutex<(u64, HashMap<u64, Sender<Vec<IpAddr>>>)>> = LazyLock::new(Default::default);
@@ -96,6 +96,11 @@ fn listen() -> Receiver<Value> {
 }
 
 fn main() {
+    room();
+    hole_core::finish();
+}
+
+fn room() {
     #[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "x86_64")))]
     calm::down();
     outside::told_by_app(find);

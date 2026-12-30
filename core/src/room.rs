@@ -53,7 +53,7 @@ pub(crate) struct State {
     pub mesh: Mesh,
     pub engine: Arc<Engine>,
     room: Arc<Mutex<Room>>,
-    helper: Option<Running>, door: Option<Door>, opened: Option<Instant>, alone: Option<Instant>,
+    helper: Option<Running>, door: Option<Door>, tor: Option<crate::tor::Stay>, opened: Option<Instant>, alone: Option<Instant>,
     /// Leave when done: how many had arrived when that was asked, since when nothing has moved, and how much we had carried for others then.
     when_done: Option<usize>, still: Option<Instant>, carried: u64,
     // before being let in
@@ -108,12 +108,13 @@ const SEEN: Duration = Duration::from_secs(8);
 static ROOMS: Mutex<Vec<(usize, Sender<Msg>)>> = Mutex::new(vec![]);
 fn mark(r: &Arc<Mutex<Room>>) -> usize { Arc::as_ptr(r) as usize }
 
-fn tor_or(want: bool) -> Result<Option<Tor>, String> { want.then(Tor::get).transpose() }
+fn tor_or(want: bool) -> Result<(Option<Tor>, Option<crate::tor::Stay>), String> { let t = want.then(Tor::get).transpose()?; let s = t.as_ref().map(Tor::stay); Ok((t, s)) }
 
 pub fn start(how: Start) -> Result<Handle, String> {
+    crate::tor::sweep(&std::env::temp_dir());
     match how {
         Start::Join { link, hiding, tor } => {
-            let tor = tor_or(tor)?; let (mut place, key, ticket, print) = parse_link(&link)?;
+            let (tor, stay) = tor_or(tor)?; let (mut place, key, ticket, print) = parse_link(&link)?;
             let mut door = None;
             if let Some(d) = &place.door {
                 if hiding { return Err("This room runs on the computer of the person who opened it, and going there shows them your address. Turn hiding off, or ask them to open the room at a temporary address.".into()) }
@@ -123,9 +124,9 @@ pub fn start(how: Start) -> Result<Handle, String> {
             } else { place.tor = tor.clone() }
             // On a relay with Tor enabled, bar direct clearnet UDP/STUN/QUIC so the real IP cannot leak.
             let hiding = hiding || (door.is_none() && tor.is_some());
-            run(place, key, vec![], ticket, hiding, false, None, door, move |s| s.mesh.expect(&print)) }
+            run(place, key, vec![], ticket, hiding, false, None, door, stay, move |s| s.mesh.expect(&print)) }
         Start::Host { me, people, hiding, stealth, through, tor } => {
-            let tor = tor_or(tor)?;
+            let (tor, stay) = tor_or(tor)?;
             let mut door = None;
             let (place, key, token, h) = match through {
                 Through::Here => {
@@ -147,7 +148,7 @@ pub fn start(how: Start) -> Result<Handle, String> {
                 }
             };
             let hiding = hiding || stealth || (door.is_none() && tor.is_some());
-            run(place, key, token, String::new(), hiding, stealth, h, door, move |s| {
+            run(place, key, token, String::new(), hiding, stealth, h, door, stay, move |s| {
                 s.mesh.me(&me);
                 for p in &people { s.mesh.add_name(p); }
                 s.stage = Stage::Inside;
@@ -172,7 +173,7 @@ fn among(right: &str) -> [String; 4] {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn run(place: Place, key: Vec<u8>, token: Vec<u8>, ticket: String, hides: bool, stealth: bool, helper: Option<Running>, door: Option<Door>, first: impl FnOnce(&mut State) + Send + 'static) -> Result<Handle, String> {
+fn run(place: Place, key: Vec<u8>, token: Vec<u8>, ticket: String, hides: bool, stealth: bool, helper: Option<Running>, door: Option<Door>, tor: Option<crate::tor::Stay>, first: impl FnOnce(&mut State) + Send + 'static) -> Result<Handle, String> {
     let (tx, rx) = channel();
     let (act, acts) = channel();
     let (events, heard) = channel();
@@ -188,7 +189,7 @@ fn run(place: Place, key: Vec<u8>, token: Vec<u8>, ticket: String, hides: bool, 
         let engine = Engine::new(mesh.lanes.clone(), pieces);
         let now = Instant::now();
         let mut s = State {
-            tx, events, mesh, engine, room: r, helper, door, opened: None, alone: None, when_done: None, still: None, carried: 0, stage: Stage::Connecting, ticket, names: vec![], asks: vec![], knocks: vec![], codes: vec![], seen: vec![], byes: vec![], speeds: HashMap::new(), outs: vec![], ins: vec![], order: 0,
+            tx, events, mesh, engine, room: r, helper, door, tor, opened: None, alone: None, when_done: None, still: None, carried: 0, stage: Stage::Connecting, ticket, names: vec![], asks: vec![], knocks: vec![], codes: vec![], seen: vec![], byes: vec![], speeds: HashMap::new(), outs: vec![], ins: vec![], order: 0,
             limiters: BTreeMap::new(), told_limit: HashMap::new(), limit: None, channels: vec![], wanted: vec![], padding: stealth, stealth, chat: VecDeque::new(), said: 0, heard: HashMap::new(), my_pace: Pace::default(),
             link: Link::Shut, link_error: String::new(), were_here: HashSet::new(), shut_at: None, notice: None, dirty: true, last: now, over: None,
         };
@@ -601,7 +602,8 @@ impl State {
         if let Ok(mut l) = ROOMS.lock() { let m = mark(&self.room); l.retain(|r| r.0 != m) }
         if let Ok(mut r) = self.room.lock() { *r = Room { stage: Stage::Over(why), ..Room::default() } }
         self.helper = None;
-        self.door = None;
+        self.door = None; // the trackers are told first
+        self.tor = None;
     }
 }
 

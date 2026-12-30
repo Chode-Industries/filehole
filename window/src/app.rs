@@ -666,6 +666,8 @@ impl Drop for App {
         wipe_str(&mut self.link);
         wipe_str(&mut self.draft);
         wipe_str(&mut self.newcomer);
+        self.live = None;
+        hole_core::finish();
     }
 }
 

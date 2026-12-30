@@ -199,6 +199,7 @@ fn live(mut app: App, colours: Colours) -> Result<(), String> {
     if copied_link { sys::clear_clipboard() }
     drop(app);
     drop(term);
+    hole_core::finish();
     sys::closing_done();
     Ok(())
 }

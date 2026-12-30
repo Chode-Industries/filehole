@@ -35,3 +35,4 @@ pub use api::*;
 pub use crypto::wipe_str;
 pub use names::random_name;
 pub use room::{personal_link, start};
+pub use tor::finish;
