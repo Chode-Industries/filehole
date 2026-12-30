@@ -58,7 +58,7 @@ pub(crate) struct State {
     // before being let in
     stage: Stage, ticket: String, names: Vec<(String, bool)>,
     // people
-    asks: Vec<Ask>, knocks: Vec<Knock>, codes: Vec<(u64, String)>, seen: Vec<(String, Option<String>)>,
+    asks: Vec<Ask>, knocks: Vec<Knock>, codes: Vec<(u64, String)>, seen: Vec<(String, Option<String>)>, byes: Vec<String>,
     speeds: HashMap<String, (f64, f64)>,
     // files
     pub outs: Vec<Out>, pub ins: Vec<Inward>, pub order: u64,
@@ -187,7 +187,7 @@ fn run(place: Place, key: Vec<u8>, token: Vec<u8>, ticket: String, hides: bool, 
         let engine = Engine::new(mesh.lanes.clone(), pieces);
         let now = Instant::now();
         let mut s = State {
-            tx, events, mesh, engine, room: r, helper, door, opened: None, alone: None, when_done: None, still: None, carried: 0, stage: Stage::Connecting, ticket, names: vec![], asks: vec![], knocks: vec![], codes: vec![], seen: vec![], speeds: HashMap::new(), outs: vec![], ins: vec![], order: 0,
+            tx, events, mesh, engine, room: r, helper, door, opened: None, alone: None, when_done: None, still: None, carried: 0, stage: Stage::Connecting, ticket, names: vec![], asks: vec![], knocks: vec![], codes: vec![], seen: vec![], byes: vec![], speeds: HashMap::new(), outs: vec![], ins: vec![], order: 0,
             limiters: BTreeMap::new(), told_limit: HashMap::new(), limit: None, channels: vec![], wanted: vec![], padding: stealth, stealth, chat: VecDeque::new(), said: 0, heard: HashMap::new(), my_pace: Pace::default(),
             link: Link::Shut, link_error: String::new(), were_here: HashSet::new(), shut_at: None, notice: None, dirty: true, last: now, over: None,
         };
@@ -300,7 +300,8 @@ impl State {
                     self.opened = None;
                     self.found();
                 }
-                mesh::Event::Left { name, bye } => if !bye && self.mesh.host && self.link != Link::Open && !name.is_empty() { self.note(format!("{name} dropped out. Open the link again to let them back in.")) },
+                mesh::Event::Left { name, bye: true } => self.byes.push(name),
+                mesh::Event::Left { name, .. } => if self.mesh.host && self.link != Link::Open && !name.is_empty() { self.note(format!("{name} fell out of window. Open the link again to let them back in.")) },
             }
         }
     }
@@ -328,7 +329,8 @@ impl State {
         for (name, id) in &now {
             if alike(name, &self.mesh.name) { continue }
             let was = self.seen.iter().find(|p| alike(&p.0, name)).and_then(|p| p.1.clone());
-            if id.is_some() && was.is_none() { self.emit(Event::CameIn(name.clone())) } else if id.is_none() && was.is_some() { self.emit(Event::Left(name.clone())) }
+            if id.is_some() && was.is_none() { self.byes.retain(|b| !alike(b, name)); self.emit(Event::CameIn(name.clone())) }
+            else if id.is_none() && was.is_some() { let bye = self.byes.iter().any(|b| alike(b, name)); self.byes.retain(|b| !alike(b, name)); self.emit(if bye { Event::Left(name.clone()) } else { Event::Fell(name.clone()) }) }
         }
         let here: HashSet<String> = now.iter().filter_map(|p| p.1.clone()).collect();
         self.seen = now;
@@ -490,7 +492,7 @@ impl State {
             let moving = self.ins.iter().any(|d| d.busy() && d.speed > 1000.0) || self.outs.iter().any(Out::moving);
             // Long enough after the last piece for someone to see that it has arrived.
             if moving { self.alone = Instant::now().checked_sub(LONE - SEEN).filter(|t| *t > gone).or(Some(gone)) }
-            if gone.elapsed() > LONE && !moving { self.mesh.leave(true); self.over = Some("The person who opened the room dropped out, so it’s over.".into()); return }
+            if gone.elapsed() > LONE && !moving { self.mesh.leave(true); self.over = Some("The person who opened the room fell out of window, so it’s over.".into()); return }
         } else { self.alone = None }
         if self.all_done() { return }
         if !self.mesh.admitted && self.mesh.cut_off() { self.over = Some("Couldn’t reach the room. It may be over, or its link shut. Ask for a new link.".into()) }

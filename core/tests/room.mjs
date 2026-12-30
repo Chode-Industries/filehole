@@ -74,7 +74,7 @@ const tests = {
     await Promise.all([t.state('Done'), u.state('Done'), watch]); await arrived(h, id); for (const x of [t, u]) assert.deepEqual(sums(path.join(x.folder, 'Walrus tapes')), sums(dir)); console.log(`      passed on between guests at up to ${(up / 1e6).toFixed(0)} MB/s`)
     const one = make({ 'just one.bin': 7e6 }); r.say('ask', { from: B, note: 'the goose photo' }); const a = await g.until(x => x.asks.find(a => a.who === C && !a.mine)); assert.equal(a.note, 'the goose photo')
     g.say('send', { paths: list(one), to: [C], note: '' }); const v = await r.take('just one.bin'); await v.state('Done'); await r.until(x => !x.asks.length); assert.deepEqual(sums(v.folder), sums(one))
-    r.say('leave'); await r.gone; await h.until(x => !x.people.find(p => p.name === C)?.here); h.say('end'); await g.until(x => x.stage.over); await h.gone; const last = h.log.findLast(x => x.e === 'room'); assert.ok(!last.people.length && !last.loads.length && !last.chat.length && !last.me)
+    r.say('leave'); await r.gone; await h.until(x => !x.people.find(p => p.name === C)?.here); await h.event(`Left("${C}`); assert.ok(!h.log.some(x => x.event?.startsWith('Fell'))); h.say('end'); await g.until(x => x.stage.over); await h.gone; const last = h.log.findLast(x => x.e === 'room'); assert.ok(!last.people.length && !last.loads.length && !last.chat.length && !last.me)
   },
 
   async 'pause, stop, refuse, limit, padding' () {
@@ -91,7 +91,7 @@ const tests = {
   async 'a sender that vanishes and comes back with the same files' () {
     const h = await rustHost({}, B, C), s = rust(['join', await h.link(B)]); const k = await h.until(x => x.knocks[0]), w = await s.until(x => x.stage.code && x.stage); h.say('letin', { key: k.key, code: w.code }); await s.until(x => x.stage === 'inside'); h.say('limit', { n: 4e6 })
     const dir = make({ 'one.bin': 10e6, 'two.bin': 15e6 }); s.say('send', { paths: [dir], to: [A], note: '' }); const t = await h.take('Walrus tapes'); await h.until(x => x.loads[0].done > 9e6)
-    s.p.kill('SIGKILL'); await t.state('Waiting'); const had = (await h.room()).loads[0].done; assert.ok(had > 8e6, `kept ${had}`)
+    s.p.kill('SIGKILL'); await t.state('Waiting'); await h.event(`Fell("${B}`, 90000); const had = (await h.room()).loads[0].done; assert.ok(had > 8e6, `kept ${had}`)
     h.say('open'); await h.until(x => x.link === 'Open'); const s2 = rust(['join', await h.link(B)]); const k2 = await h.until(x => x.knocks[0]), w2 = await s2.until(x => x.stage.code && x.stage); h.say('letin', { key: k2.key, code: w2.code }); await s2.until(x => x.stage === 'inside')
     s2.say('padding', { on: true }); s2.say('send', { paths: [dir], to: [A], note: '' }); h.say('limit', { n: 0 }); await t.state('Done'); assert.deepEqual(sums(path.join(t.folder, 'Walrus tapes')), sums(dir)); const all = (await h.room()).loads; assert.equal(all.length, 1); assert.ok(all[0].done === all[0].size)
   },
@@ -174,7 +174,7 @@ const tests = {
   async 'here: the room ends with the person who opened it, once what others still send has arrived' () {
     const h = await rustHost({}, B, C), g = await join(h, B), r = await join(h, C); await g.until(x => x.allDirect && x.people.every(p => p.here)); g.say('limit', { n: 2e6 }); const dir = make({ 'between guests.bin': 160e6 })
     g.say('send', { paths: list(dir), to: [C], note: '' }); const t = await r.take('between guests.bin'); await r.until(x => x.loads[0].done > 2e6); h.p.kill('SIGKILL'); const at = Date.now()
-    await t.state('Done'); assert.ok(Date.now() - at > 62000, 'it was still going when the room would have ended'); assert.deepEqual(sums(t.folder), sums(dir)); for (const x of [g, r]) { await x.until(x => /dropped out/.test(x.stage.over)); await x.gone }
+    await t.state('Done'); assert.ok(Date.now() - at > 62000, 'it was still going when the room would have ended'); assert.deepEqual(sums(t.folder), sums(dir)); for (const x of [g, r]) { await x.until(x => /fell out of window/.test(x.stage.over)); await x.gone }
   },
 
   async 'relay: it’s restarted in the middle, and everyone finds each other again' () {

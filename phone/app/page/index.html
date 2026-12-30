@@ -160,7 +160,7 @@ const paint = ms => {
   const way = P.pipe[0], all = way.getTotalLength(), at = 0.05 + (done ? 1 : Math.min(0.999, l.done / (l.size || 1))) * 0.86
   const on = p => { const a = way.getPointAtLength(p * all), b = way.getPointAtLength(p * all + 0.5); return [a.x, a.y, Math.atan2(b.y - a.y, b.x - a.x)] }
   const put = (e, x, y, turn = 0, big = 1) => e.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${(turn * 180 / Math.PI).toFixed(1)}) scale(${big})`), show = (e, yes) => { e.style.display = yes ? '' : 'none' }
-  P.from.textContent = cut(l.in ? l.from : 'You', 20); P.to.textContent = l.in ? 'You' : l.to.length > 1 ? l.to.length + ' people' : cut(l.to[0]?.name || '', 20)
+  P.from.textContent = cut(l.in ? l.from : 'You', 22); P.to.textContent = l.in ? 'You' : l.to.length > 1 ? l.to.length + ' people' : cut(l.to[0]?.name || '', 22)
   for (const e of P.pipe) e.setAttribute('stroke-dasharray', `${(at * all).toFixed(1)} 9999`)
   P.joint.forEach((e, i) => { const p = (i + 1) / 10; show(e, p < at - 0.02); put(e, ...on(p)) })
   P.paper.forEach((e, i) => { const p = ((t * 0.16 + i / 5) % 1) * (at - 0.07); show(e, busy && p > 0.02); const [x, y, a] = on(p); put(e, x, y, a + Math.PI / 2 + Math.sin(t * 3 + i) * 0.14) })
@@ -216,7 +216,7 @@ const hears = {
   name: m => { const n = S.names.find(n => n.k === m.n); if (n) { n.v = m.name; draw(); const i = $('name' + n.k); if (i) i.value = m.name } },
   room: m => { if (S.at !== 'room') return; if (m.notice && m.notice[0] !== S.noticed) { S.noticed = m.notice[0]; say(m.notice[1]) } if (m.stage.at === 'over') { if (S.over == null) $('say').textContent = ''; S.over = m.stage.why; S.ready = null; sheet() } S.room = m },
   failed: m => { S.at = S.joining ? 'start' : 'names'; say(m.why) }, ended: () => { if (S.at === 'room' && S.room?.stage.at !== 'over') { S.over = 'It stopped by itself. Use the link again to get back in.'; S.at = 'over'; sheet() } },
-  came: m => say(m.name + ' is in.'), left: m => say(m.name + ' left.'), trouble: m => say(m.why), say: m => say(m.text), copied: m => say(`${m.name}’s link is copied. It’s only for them.`),
+  came: m => say(m.name + ' is in.'), left: m => say(m.name + ' left.'), fell: m => say(m.name + ' fell out of window.'), trouble: m => say(m.why), say: m => say(m.text), copied: m => say(`${m.name}’s link is copied. It’s only for them.`),
   pasted: m => { if ($('link')) $('link').value = m.text }, tapped: m => { if (S.at === 'room' && !S.over) return say('You’re in a room. Leave it first, then use the new link.'); if (S.at !== 'start') does.start(); draw(); $('link').value = m.link; say('Press Join to go in.') },
   copying: m => { S.copying = m }, ready: m => { S.copying = null; S.ready = m; S.to = {}; if (S.room?.stage.at === 'inside') chooser() }, notready: m => { S.copying = null; if (m.why) say(m.why) },
   saved: m => { S.saved[m.id] = m; if (!m.ok) say(m.why) }, exporting: m => { S.exporting = m.on },

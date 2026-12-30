@@ -118,7 +118,7 @@ fn main() {
             match h.events.try_recv() {
                 Ok(e) => { news = true; say(&match e {
                     Event::SomeoneAtTheDoor => json!({ "e": "knock" }), Event::Offered(id) => json!({ "e": "offered", "id": id }), Event::Arrived(id) => json!({ "e": "arrived", "id": id }), Event::Said => json!({ "e": "said" }),
-                    Event::CameIn(n) => json!({ "e": "came", "name": n }), Event::Left(n) => json!({ "e": "left", "name": n }), Event::AllDone => json!({ "e": "alldone" }), Event::Trouble(why) => json!({ "e": "trouble", "why": why }),
+                    Event::CameIn(n) => json!({ "e": "came", "name": n }), Event::Left(n) => json!({ "e": "left", "name": n }), Event::Fell(n) => json!({ "e": "fell", "name": n }), Event::AllDone => json!({ "e": "alldone" }), Event::Trouble(why) => json!({ "e": "trouble", "why": why }),
                 }) }
                 Err(TryRecvError::Empty) => break false,
                 Err(TryRecvError::Disconnected) => break true,

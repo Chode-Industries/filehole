@@ -14,8 +14,8 @@ Lantern Moose Toast Badger Teapot Waffle Penguin Trombone Cactus Noodle Biscuit 
 Sausage Hedgehog Kettle Pancake Lobster Bagpipe Mango Goblin Sofa Potato Ferret Crumpet Yak Spatula Gherkin Platypus Bucket Dumpling Goose Wardrobe \
 Radish Kazoo Beetle Muffin Wizard Stapler Ostrich Pretzel Narwhal Trousers Cabbage Raccoon Tuba Custard Lamp Hamster Gravy Lampshade Squid Parsnip \
 Bathtub Alpaca Crouton Banjo Mitten Newt Omelette Puddle Sprout Weasel Yoghurt Zeppelin Button Capybara Dishcloth Flamingo Gazebo Haddock Igloo \
-Jellyfish Marmalade Nugget Pebble Snorkel Wombat Truffle";
-const TITLE: [&str; 12] = ["Baron von", "Captain", "Professor", "Lord", "Doctor", "Admiral", "Agent", "Duke of", "Count", "Sir", "Madame", "Inspector"];
+Jellyfish Marmalade Nugget Pebble Snorkel Wombat Truffle Cabbage-Soup";
+const LONGEST: usize = 22; // fits in every place a name is shown
 
 /// Characters nobody can see, or that reorder the ones around them.
 fn unseen(c: char) -> bool {
@@ -55,11 +55,9 @@ pub fn random_name(taken: &[String]) -> String {
     let used: Vec<String> = taken.iter().map(|n| fold(n)).collect();
     let one = |list: &'static str| list.split_ascii_whitespace().nth(roll(list.split_ascii_whitespace().count())).unwrap_or("");
     loop {
-        let name = match roll(6) {
-            0..3 => format!("{} {}", one(FIRST), one(SECOND)),
-            3 => format!("{} {} {}", one(FIRST), one(SECOND), 10 + roll(90)),
-            _ => format!("{} {}", TITLE[roll(TITLE.len())], one(SECOND)),
-        };
+        // Everyone is some kind of comrade.
+        let name = if roll(2) == 0 { format!("Comrade {}", one(SECOND)) } else { format!("Comrade {} {}", one(FIRST), one(SECOND)) };
+        if name.len() > LONGEST { continue }
         if !used.contains(&fold(&name)) { return name }
     }
 }
@@ -75,7 +73,6 @@ mod tests {
             let theirs = js.split(&format!("const {name} = '")).nth(1).unwrap().split('\'').next().unwrap();
             assert_eq!(theirs.split(' ').collect::<Vec<_>>(), list.split_ascii_whitespace().collect::<Vec<_>>());
         }
-        assert!(TITLE.iter().all(|t| js.contains(&format!("'{t}'"))));
     }
 
     #[test]

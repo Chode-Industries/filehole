@@ -142,6 +142,7 @@ impl App {
                 Event::Trouble(s) => self.tell(s),
                 Event::CameIn(n) => self.tell(format!("{n} is in.")),
                 Event::Left(n) => self.tell(format!("{n} left.")),
+                Event::Fell(n) => self.tell(format!("{n} fell out of window.")),
                 Event::AllDone => self.finished = true,
                 Event::Said => {}
             }

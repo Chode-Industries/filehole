@@ -186,6 +186,7 @@ impl App {
             Event::Trouble(s) => self.say(s),
             Event::CameIn(n) => self.say(format!("{n} is in.")),
             Event::Left(n) => self.say(format!("{n} left.")),
+            Event::Fell(n) => self.say(format!("{n} fell out of window.")),
             Event::AllDone => { self.closing = Some(self.now + 3.0); if self.live.is_none() { self.quit = true } }
             Event::Offered(_) | Event::Said => {}
         }

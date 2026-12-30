@@ -60,7 +60,8 @@ pub enum Do {
 
 /// Sounds and flashes, once each. Everything lasting is in `Room`.
 #[derive(Clone, Debug)]
-pub enum Event { SomeoneAtTheDoor, Arrived(LoadId), Offered(LoadId), Said, CameIn(String), Left(String), /// We've left because everything was done. The program can close.
+pub enum Event { SomeoneAtTheDoor, Arrived(LoadId), Offered(LoadId), Said, CameIn(String), Left(String), /// Gone without saying so: their connection broke.
+    Fell(String), /// We've left because everything was done. The program can close.
     AllDone, Trouble(String) }
 
 pub struct Handle { pub room: Arc<Mutex<Room>>, pub act: Sender<Do>, pub events: Receiver<Event> }
