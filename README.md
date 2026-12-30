@@ -35,7 +35,7 @@ On computer there is nothing to install, is one file. Everybody needs a copy, an
 
 ## How to use hole
 
-1. **Open it.** It makes up a name for you and for each person you invite. Today you are Soggy Lantern. You were always Soggy Lantern.
+1. **Open it.** It makes up a name for you and for each person you invite. Today you are Comrade Cabbage-Soup. You were always Comrade Cabbage-Soup.
 2. **Send each person their link.** Works for one person, one time.
 3. **They knock.** They read you the code on their screen, and you pick it out of four. Wrong pick, they stay outside. Is like password at door of basement, but nobody must own basement.
 4. **Send files or folders.** Drop them on window, or press button. Other person chooses where they are saved.
@@ -49,7 +49,7 @@ On computer there is nothing to install, is one file. Everybody needs a copy, an
 - **Nothing is saved until they say yes.** First they see name, size and your note
 - **Every piece is inspected** on arrival, 16 KB at a time, against proof from sender. Damaged or fake piece is thrown away and asked for again. No bribes
 - **More people, more speed.** When several get same thing, they pass on pieces they already have. Finally, collective that works
-- **It carries on.** Someone drops out half way, what arrived is kept, and it continues when they are back or when someone else has the rest
+- **It carries on.** If comrade falls out of window half way, what arrived is kept, and it continues when he is back, or when someone else has the rest. Always he was standing near window
 - **Pause, stop, and speed limit**
 - **Ask for a file.** Say what you would like. They can send it or say no. Nobody writes down that you asked
 - **Chat** in the room, never saved
