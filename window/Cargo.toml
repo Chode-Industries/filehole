@@ -11,6 +11,7 @@ hole-core = { path = "../core" }
 eframe = { version = "=0.33.3", default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland", "x11"] }
 rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "async-std"] }
 png = "0.18"
+arboard = { version = "3", default-features = false } # the one the window uses already
 # Reading skins.
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 thiserror = "2.0.21"

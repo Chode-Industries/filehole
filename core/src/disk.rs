@@ -301,8 +301,8 @@ enum Spot {
 }
 
 struct Table { base: Option<PathBuf>, spots: Vec<Spot>, left: Vec<u32>, busy: HashSet<usize>, hands: Hands, counted: Bits, made: Vec<PathBuf>, known: HashSet<PathBuf>, renamed: usize, dead: bool,
-    /// Which files are encrypted now, how often each piece has been begun, who is reading or writing them, and those that got lost on the way back.
-    sealed: Vec<bool>, turns: Vec<u16>, using: HashMap<usize, u32>, lost: HashSet<usize>, fails: u32,
+    /// Which files are encrypted now, how often each piece has been begun, who is reading or writing them, their per-span MACs, and those that got lost on the way back.
+    sealed: Vec<bool>, turns: Vec<u16>, using: HashMap<usize, u32>, macs: HashMap<(usize, u32), [u8; 32]>, lost: HashSet<usize>, fails: u32,
     unfinished: usize }
 
 /// Saves pieces into real files in the chosen folder. Until its last piece is in, a file is somewhere nobody can read it (see `Stage`),
@@ -344,7 +344,7 @@ impl DiskSink {
         let n = rel.len();
         Arc::new(DiskSink {
             root: Root::new(chosen), stage: (!straight).then(Stage::default), chosen: chosen.to_path_buf(), top: (!one).then(|| safe_part(name, LONGEST)), rel, ends, real, total: AtomicU64::new(real), taken, bell: Condvar::new(), stopped: AtomicBool::new(false),
-            t: Mutex::new(Table { base: None, spots: vec![Spot::Nowhere; n], left: vec![0; n], busy: HashSet::new(), hands: Hands::default(), counted: Bits::default(), made: Vec::new(), known: HashSet::new(), renamed: 0, dead: false, sealed: vec![false; n], turns: Vec::new(), using: HashMap::new(), lost: HashSet::new(), fails: 0, unfinished: n }),
+            t: Mutex::new(Table { base: None, spots: vec![Spot::Nowhere; n], left: vec![0; n], busy: HashSet::new(), hands: Hands::default(), counted: Bits::default(), made: Vec::new(), known: HashSet::new(), renamed: 0, dead: false, sealed: vec![false; n], turns: Vec::new(), using: HashMap::new(), macs: HashMap::new(), lost: HashSet::new(), fails: 0, unfinished: n }),
         })
     }
 
@@ -452,8 +452,29 @@ impl DiskSink {
         Ok((p, s, n))
     }
 
-    /// Goes through file k piece by piece: what's in `from` goes to `to`, turned. `turns` begins at the file's first piece.
-    fn turn_all(&self, k: usize, from: &File, to: &File, turns: &[u16]) -> io::Result<()> {
+    /// Encrypts file k piece by piece from `from` into `to`, returning authentication tags for each piece span.
+    fn seal_all(&self, k: usize, from: &File, to: &File, turns: &[u16]) -> io::Result<Vec<(u32, [u8; 32])>> {
+        let Some(stage) = &self.stage else { return Ok(Vec::new()) };
+        let mut b = vec![0; PIECE];
+        let begin = self.ends[k] - self.len(k);
+        let (a, z) = self.pieces(k);
+        let mut tags = Vec::with_capacity((z - a + 1) as usize);
+        for i in a..=z {
+            if self.stopped.load(Relaxed) { return Err(ErrorKind::Interrupted.into()) }
+            let (x, y) = ((i as u64 * PIECE as u64).max(begin), ((i as u64 + 1) * PIECE as u64).min(self.ends[k]));
+            let b = &mut b[..(y - x) as usize];
+            read_at(from, b, x - begin)?;
+            let turn = turns.get((i - a) as usize).copied().unwrap_or(0);
+            let off = (x % PIECE as u64) as usize;
+            stage.turn(i, turn, off, b);
+            tags.push((i, stage.mac(k, i, turn, off, b)));
+            write_at(to, b, x - begin)?;
+        }
+        Ok(tags)
+    }
+
+    /// Verifies every staged piece span of file k against its MAC, then decrypts in place.
+    fn unseal_all(&self, k: usize, file: &File, turns: &[u16], expected: &[Option<[u8; 32]>]) -> io::Result<()> {
         let Some(stage) = &self.stage else { return Ok(()) };
         let mut b = vec![0; PIECE];
         let begin = self.ends[k] - self.len(k);
@@ -462,9 +483,13 @@ impl DiskSink {
             if self.stopped.load(Relaxed) { return Err(ErrorKind::Interrupted.into()) }
             let (x, y) = ((i as u64 * PIECE as u64).max(begin), ((i as u64 + 1) * PIECE as u64).min(self.ends[k]));
             let b = &mut b[..(y - x) as usize];
-            read_at(from, b, x - begin)?;
-            stage.turn(i, turns.get((i - a) as usize).copied().unwrap_or(0), (x % PIECE as u64) as usize, b);
-            write_at(to, b, x - begin)?;
+            read_at(file, b, x - begin)?;
+            let turn = turns.get((i - a) as usize).copied().unwrap_or(0);
+            let off = (x % PIECE as u64) as usize;
+            let Some(tag) = expected.get((i - a) as usize).copied().flatten() else { return Err(ErrorKind::InvalidData.into()) };
+            if !stage.verify_mac(&tag, k, i, turn, off, b) { return Err(ErrorKind::InvalidData.into()) }
+            stage.turn(i, turn, off, b);
+            write_at(file, b, x - begin)?;
         }
         Ok(())
     }
@@ -493,8 +518,10 @@ impl DiskSink {
                 t.spots[k] = Spot::Part(p.clone());
                 if t.sealed[k] {
                     let turns = self.turns(&t, k);
+                    let (a, z) = self.pieces(k);
+                    let expected: Vec<Option<[u8; 32]>> = (a..=z).map(|i| t.macs.remove(&(k, i))).collect();
                     let r;
-                    (t, r) = self.alone(t, k, || { drop(hands); let f = self.root.write(&p)?; self.turn_all(k, &f, &f, &turns) });
+                    (t, r) = self.alone(t, k, || { drop(hands); let f = self.root.write(&p)?; self.unseal_all(k, &f, &turns, &expected) });
                     if let Err(e) = r {
                         if self.stopped.load(Relaxed) { return Err(Trouble::new(Kind::Stopped)) }
                         // Partly turned back, and nobody knows how far. It has to come again.
@@ -532,12 +559,12 @@ impl DiskSink {
             let mut t = self.turn(k)?;
             if t.lost.contains(&k) { return Err(Trouble::at(Kind::Moved, k)) }
             if let Some(f) = t.hands.get(k, true) { return Ok(Some(self.grip(&mut t, k, i, f))) }
-            // A file that comes in one go is written and named at once, so it needn't be hidden in between.
-            let mut seal = self.stage.is_some() && !s.whole;
+            // Encrypt every staged file (including single-piece files) so crashes never leave plaintext in Stage.
+            let mut seal = self.stage.is_some();
             let base = t.base.clone().unwrap_or_default();
             let (mut t, made) = match t.spots[k].clone() {
                 Spot::Done(..) => return Ok(None),
-                Spot::Part(p) => { seal = t.sealed[k]; let (t, r) = self.alone(t, k, || self.root.write(&p)); (t, r.map(|f| (p, f))) }
+                Spot::Part(p) => { seal = t.sealed[k]; let (t, r) = self.alone(t, k, || self.root.write(&p)); (t, r.map(|f| (p, f, Vec::new()))) }
                 Spot::Old(p, was) => {
                     drop(t);
                     let still = |f: &File| f.metadata().is_ok_and(|m| stamp(&m) == was);
@@ -548,15 +575,25 @@ impl DiskSink {
                     if !matches!(t.spots[k], Spot::Old(..)) { continue }
                     // All of it goes along: others may have found their part of it right, and won't write that again.
                     let turns = self.turns(&t, k);
-                    self.alone(t, k, || self.made(&base, k, |f| { let mut old = self.root.read(&p)?; if seal { self.turn_all(k, &old, f, &turns)? } else { io::copy(&mut old, f)?; } if !still(&old) { return Err(ErrorKind::InvalidData.into()) } f.set_len(self.len(k)) }))
+                    self.alone(t, k, || {
+                        let mut tags = Vec::new();
+                        let (p, f) = self.made(&base, k, |f| {
+                            let mut old = self.root.read(&p)?;
+                            if seal { tags = self.seal_all(k, &old, f, &turns)?; } else { io::copy(&mut old, f)?; }
+                            if !still(&old) { return Err(ErrorKind::InvalidData.into()) }
+                            f.set_len(self.len(k))
+                        })?;
+                        Ok((p, f, tags))
+                    })
                 }
-                Spot::Nowhere | Spot::OldPart(_) => self.alone(t, k, || self.made(&base, k, |f| if s.whole { Ok(()) } else { f.set_len(self.len(k)) })),
+                Spot::Nowhere | Spot::OldPart(_) => self.alone(t, k, || self.made(&base, k, |f| if s.whole { Ok(()) } else { f.set_len(self.len(k)) }).map(|(p, f)| (p, f, Vec::new()))),
             };
-            let (p, f) = match made {
+            let (p, f, tags) = match made {
                 Ok(m) => m,
                 Err(e) if e.kind() == ErrorKind::InvalidData => { t.spots[k] = Spot::Nowhere; return Err(Trouble::at(Kind::Moved, k)) }
                 Err(e) => return Err(trouble(&e, k)),
             };
+            for (piece_idx, tag) in tags { t.macs.insert((k, piece_idx), tag); }
             let f = Arc::new(f);
             t.sealed[k] = seal;
             t.spots[k] = Spot::Part(p); // even if we were stopped meanwhile: stop() waits for us, then removes it
@@ -585,7 +622,11 @@ impl DiskSink {
                 }
             };
             read_at(&g.f, &mut out[s.start..s.end], s.from).ok()?;
-            if let (Some(turn), Some(stage)) = (g.turn, &self.stage) { stage.turn(i, turn, s.start, &mut out[s.start..s.end]) }
+            if let (Some(turn), Some(stage)) = (g.turn, &self.stage) {
+                let expected = hold(&self.t).macs.get(&(s.file, i)).copied()?;
+                if !stage.verify_mac(&expected, s.file, i, turn, s.start, &out[s.start..s.end]) { return None }
+                stage.turn(i, turn, s.start, &mut out[s.start..s.end]);
+            }
             let f = g.f.clone();
             drop(g);
             if let Some((was, true)) = was { if f.metadata().ok().map(|m| stamp(&m)) != Some(was) { return None } }
@@ -625,6 +666,7 @@ impl DiskSink {
             t.dead = true; self.bell.notify_all();
             while !t.busy.is_empty() { t = self.bell.wait(t).unwrap_or_else(|e| e.into_inner()) }
             t.known.clear();
+            t.macs.clear();
             (std::mem::take(&mut t.hands), std::mem::take(&mut t.spots), std::mem::take(&mut t.made))
         };
         drop(hands);
@@ -730,7 +772,14 @@ impl Sink for DiskSink {
             let data = &buf[s.start..s.end];
             let Some(g) = self.writable(i, s, data)? else { continue };
             let done = match (g.turn, &self.stage) {
-                (Some(turn), Some(stage)) => { let mut b = data.to_vec(); stage.turn(i, turn, s.start, &mut b); write_at(&g.f, &b, s.from) }
+                (Some(turn), Some(stage)) => {
+                    let mut b = data.to_vec();
+                    stage.turn(i, turn, s.start, &mut b);
+                    let tag = stage.mac(s.file, i, turn, s.start, &b);
+                    let r = write_at(&g.f, &b, s.from);
+                    if r.is_ok() { hold(&self.t).macs.insert((s.file, i), tag); }
+                    r
+                }
                 _ => write_at(&g.f, data, s.from),
             };
             done.map_err(|e| trouble(&e, s.file))?

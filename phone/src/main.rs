@@ -72,10 +72,18 @@ fn act(c: &Value) -> Option<Do> {
 fn listen() -> Receiver<Value> {
     let (tx, rx) = channel();
     std::thread::spawn(move || {
+        use std::io::Read;
         let mut i = std::io::stdin().lock();
         let mut l = String::new();
-        while { l.clear(); matches!(i.read_line(&mut l), Ok(n) if n > 0) } {
-            if l.len() > LONGEST { continue }
+        loop {
+            l.clear();
+            let n = match (&mut i).take(LONGEST as u64 + 1).read_line(&mut l) { Ok(n) if n > 0 => n, _ => break };
+            if n > LONGEST {
+                // Drain the rest of the overlong line without buffering it in memory.
+                let mut byte = [0u8; 1];
+                while !l.ends_with('\n') && matches!(i.read(&mut byte), Ok(1)) { if byte[0] == b'\n' { break } }
+                continue;
+            }
             let Ok(c) = serde_json::from_str::<Value>(&l) else { continue };
             match c["c"].as_str() {
                 Some("found") => if let Some(t) = c["n"].as_u64().and_then(|n| ASKED.lock().ok()?.1.remove(&n)) { let _ = t.send(ips(&c)); },

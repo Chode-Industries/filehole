@@ -50,6 +50,18 @@ function rust (args, env = {}) {
   r.take = async (name, f = () => true) => { const l = await r.until(x => x.loads.find(l => l.incoming && l.name === name && l.state === 'Offered' && f(l))); const folder = path.join(tmp, 'got' + ++made); fs.mkdirSync(folder); say('accept', { id: l.id, folder }); return { id: l.id, folder, state: s => r.until(x => x.loads.find(o => o.id === l.id && o.state === s), 120000) } }
   people.push(r); return r
 }
+// Stands in for Tor: speaks SOCKS5, wants a name and password, and keeps note of who asked for what.
+async function fakeTor () {
+  const seen = [], tor = net.createServer(c => { let step = 0, who = ''; c.on('error', () => {}); c.on('data', d => {
+    if (step === 0) { assert.deepEqual([...d], [5, 1, 2]); step = 1; return c.write(Buffer.from([5, 2])) }
+    if (step === 1) { who = d.subarray(2, 2 + d[1]).toString(); step = 2; return c.write(Buffer.from([1, 0])) }
+    if (step === 2) { step = 3; const host = d.subarray(5, 5 + d[4]).toString(), port = d.readUInt16BE(5 + d[4]); seen.push([who, host]); const o = net.connect(port, host, () => { c.write(Buffer.from([5, 0, 0, 1, 0, 0, 0, 0, 0, 0])); c.removeAllListeners('data'); c.pipe(o); o.pipe(c) }); o.on('error', () => c.destroy()) }
+  }) })
+  tor.listen(0, '127.0.0.1'); await once(tor, 'listening'); const env = { TOR: '1', FILEHOLE_TOR: '127.0.0.1:' + tor.address().port }
+
+  return { seen, env, close: () => tor.close() }
+}
+
 const rustHost = async (env, ...names) => { const r = rust(['host', FH, A, ...names], env); await r.until(x => x.stage === 'inside'); r.say('open'); await r.until(x => x.link === 'Open'); return r }
 
 const SIZES = { 'one.bin': 3e6 + 7, 'deep/er/two é 🦙.bin': 9e6, 'deep/empty.txt': 0, 'tiny.bin': 11 }
@@ -155,16 +167,17 @@ const tests = {
   },
 
   async 'here: found through Tor, or not at all' () {
-    // Stands in for Tor: speaks SOCKS5, wants a name and password, and keeps note of who asked for what.
-    const seen = [], tor = net.createServer(c => { let step = 0, who = ''; c.on('error', () => {}); c.on('data', d => {
-      if (step === 0) { assert.deepEqual([...d], [5, 1, 2]); step = 1; return c.write(Buffer.from([5, 2])) }
-      if (step === 1) { who = d.subarray(2, 2 + d[1]).toString(); step = 2; return c.write(Buffer.from([1, 0])) }
-      if (step === 2) { step = 3; const host = d.subarray(5, 5 + d[4]).toString(), port = d.readUInt16BE(5 + d[4]); seen.push([who, host]); const o = net.connect(port, host, () => { c.write(Buffer.from([5, 0, 0, 1, 0, 0, 0, 0, 0, 0])); c.removeAllListeners('data'); c.pipe(o); o.pipe(c) }); o.on('error', () => c.destroy()) }
-    }) })
-    tor.listen(0, '127.0.0.1'); await once(tor, 'listening'); const env = { TOR: '1', FILEHOLE_TOR: '127.0.0.1:' + tor.address().port }
+    const { seen, env, close } = await fakeTor()
     const h = await rustHost(env, B), g = await join(h, B, env); await g.until(x => x.allDirect); assert.ok(seen.length >= 2 && new Set(seen.map(s => s[0])).size === seen.length, 'a way of its own for each')
     const no = rust(['host', FH, A], { TOR: '1', FILEHOLE_TOR: '127.0.0.1:1' }); await no.gone; assert.match(no.log[0].why, /Tor isn’t running/)
-    tor.close()
+    close()
+  },
+
+  async 'hidden: through Tor to a relay: nobody connects directly, without having to ask for that' () {
+    const { seen, env, close } = await fakeTor(), h = await rustHost(env, B); h.say('hiding', { on: false }); const g = await join(h, B); await sleep(2500)
+    assert.ok(seen.length, 'went through Tor'); for (const x of [h, g]) { const r = await x.room(); assert.equal(r.allDirect, false); assert.ok(r.people.every(p => !p.direct), JSON.stringify(r.people)) }
+    const dir = make({ 'one.bin': 3e6 }); h.say('send', { paths: list(dir), to: [B], note: '' }); const got = await g.take('one.bin'); await got.state('Done'); assert.deepEqual(sums(got.folder), sums(dir))
+    const h2 = await rustHost({}, B), g2 = await join(h2, B, env); g2.say('hiding', { on: false }); await sleep(2500); assert.ok((await h2.room()).people.every(p => !p.direct)); close()
   },
 
   async 'here: a link that names another door gets nowhere' () {

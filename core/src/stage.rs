@@ -68,9 +68,15 @@ fn ours(name: &str) -> bool { name.strip_prefix(NAME).is_some_and(|n| n.len() ==
 struct Room { dir: PathBuf, lock: File }
 
 /// Unfinished files under numbers, and the key to them.
-pub struct Stage { key: Zeroizing<[u8; 32]>, room: Mutex<Option<Room>> }
+pub struct Stage { key: Zeroizing<[u8; 32]>, mac_key: Zeroizing<[u8; 32]>, room: Mutex<Option<Room>> }
 
-impl Default for Stage { fn default() -> Stage { Stage { key: Zeroizing::new(crate::crypto::random()), room: Mutex::new(None) } } }
+impl Default for Stage {
+    fn default() -> Stage {
+        let key = Zeroizing::new(crate::crypto::random());
+        let mac_key = Zeroizing::new(blake3::derive_key("file hole stage mac v1", &*key));
+        Stage { key, mac_key, room: Mutex::new(None) }
+    }
+}
 
 impl Stage {
     /// A new file in it for file number k. The folder is made if it isn't there.
@@ -102,8 +108,7 @@ impl Stage {
     }
 
     /// Turns bytes of piece i, from `from` on, into what goes on the disk, or back. `turn` says how often this piece has been begun, so
-    /// that no two different contents ever go under the same stretch of key. What's in a piece was proven before, and is again by whoever
-    /// gets it from us, so nothing here has to notice a change.
+    /// that no two different contents ever go under the same stretch of key.
     pub fn turn(&self, i: u32, turn: u16, from: usize, b: &mut [u8]) {
         let mut iv = [0u8; 16];
         iv[..4].copy_from_slice(&i.to_be_bytes());
@@ -111,6 +116,24 @@ impl Stage {
         let mut c = ctr::Ctr64BE::<aes::Aes256>::new((&*self.key).into(), &iv.into());
         c.seek(from as u64);
         c.apply_keystream(b);
+    }
+
+    /// Keyed BLAKE3 authentication tag over staged ciphertext, bound to file, piece, turn and byte offset.
+    pub fn mac(&self, file: usize, i: u32, turn: u16, from: usize, ciphertext: &[u8]) -> [u8; 32] {
+        let mut h = blake3::Hasher::new_keyed(&self.mac_key);
+        h.update(&(file as u64).to_be_bytes());
+        h.update(&i.to_be_bytes());
+        h.update(&turn.to_be_bytes());
+        h.update(&(from as u64).to_be_bytes());
+        h.update(&(ciphertext.len() as u64).to_be_bytes());
+        h.update(ciphertext);
+        *h.finalize().as_bytes()
+    }
+
+    /// Constant-time verification of a staged span's authentication tag.
+    pub fn verify_mac(&self, expected: &[u8; 32], file: usize, i: u32, turn: u16, from: usize, ciphertext: &[u8]) -> bool {
+        let actual = self.mac(file, i, turn, from, ciphertext);
+        crate::crypto::same(&actual, expected)
     }
 
     /// Clears away what others left behind in this folder when they crashed. Nobody can read it any more, so it only takes up room.

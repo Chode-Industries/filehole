@@ -44,6 +44,9 @@ pub fn hmac(key: &[u8], text: &str) -> [u8; 32] {
 /// The same time whatever the bytes are.
 pub fn same(a: &[u8], b: &[u8]) -> bool { subtle::ConstantTimeEq::ct_eq(a, b).into() }
 
+/// Overwrites a secret string's buffer in place and clears it.
+pub fn wipe_str(s: &mut String) { s.zeroize() }
+
 /// An AES-256-GCM key. Sealed things are iv[12] + ciphertext + tag.
 pub struct Sealer(Aes256Gcm);
 impl Sealer {

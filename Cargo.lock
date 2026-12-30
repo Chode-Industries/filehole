@@ -1456,6 +1456,7 @@ dependencies = [
 name = "file-hole"
 version = "1.0.0"
 dependencies = [
+ "arboard",
  "eframe",
  "flate2",
  "hole-core",

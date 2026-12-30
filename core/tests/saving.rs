@@ -415,3 +415,45 @@ fn a_folder_swapped_for_a_link() {
         assert!(names(&out.0).is_empty(), "{:?}", names(&out.0));
     }
 }
+
+/// Tampering with staged ciphertext before completion is rejected and never renamed to the final file.
+#[test]
+fn tampered_stage_file_is_rejected() {
+    let d = Dir::new();
+    let data = b"secret payload ".repeat(PIECE * 2 / 15);
+    let s = DiskSink::new(&d.0, "secret.bin", true, &files(&[("secret.bin", data.len() as u64)]), SEALED);
+    s.prepare().unwrap();
+    s.begin(&[], data.len() as u64).unwrap();
+    s.write(0, &data[..PIECE]).unwrap();
+    // Flip a byte in the staged ciphertext on disk.
+    let staged = everything(&d.0).into_iter().find(|(n, _)| n.ends_with("/0-0")).unwrap().0;
+    let path = d.0.join(&staged);
+    let mut raw = fs::read(&path).unwrap();
+    raw[123] ^= 0xff;
+    fs::write(&path, raw).unwrap();
+    // Swarm read of the tampered piece fails closed.
+    assert!(s.load(0).unwrap().is_none());
+    // Completing the file detects the MAC failure, deletes the staged file, and never writes secret.bin.
+    let err = s.write(1, &data[PIECE..]).unwrap_err();
+    assert_eq!(err.kind, Kind::Moved);
+    assert!(!d.0.join("secret.bin").exists());
+}
+
+/// Single-piece files (<= 1 MiB) are also encrypted while staged, never left plaintext on disk.
+#[test]
+fn single_piece_file_is_encrypted_in_stage() {
+    let d = Dir::new();
+    let small = b"tiny secret note 12345".to_vec();
+    let big = vec![b'B'; 2 * PIECE];
+    let s = DiskSink::new(&d.0, "mix", false, &files(&[("small.txt", small.len() as u64), ("big.bin", big.len() as u64)]), SEALED);
+    s.prepare().unwrap();
+    s.begin(&[], (small.len() + big.len()) as u64).unwrap();
+    let mut p0 = small.clone();
+    p0.extend_from_slice(&big[..PIECE - small.len()]);
+    s.write(0, &p0).unwrap();
+    // small.txt finished cleanly, while big.bin stays encrypted in Stage without plaintext leakage.
+    assert_eq!(fs::read(d.0.join("mix/small.txt")).unwrap(), small);
+    let staged_big = everything(&d.0).into_iter().find(|(n, _)| n.ends_with("/1-0")).unwrap();
+    assert!(!contains(&staged_big.1, b"BBBBBBBB"));
+    s.stop();
+}

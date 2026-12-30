@@ -19,6 +19,7 @@ use thiserror::Error;
 /// The sheets the player draws, and the two texts with its colours.
 const WORN: [&str; 14] = ["main.bmp", "titlebar.bmp", "cbuttons.bmp", "text.bmp", "numbers.bmp", "nums_ex.bmp", "playpaus.bmp", "monoster.bmp", "volume.bmp", "balance.bmp", "posbar.bmp", "shufrep.bmp", "pledit.txt", "viscolor.txt"];
 const MAX_ARCHIVE_BYTES: usize = 16 * 1024 * 1024;
+const MAX_DECODED_RGBA_BYTES: usize = 64 * 1024 * 1024;
 const EOCD_MIN_LEN: usize = 22;
 const CENTRAL_HEADER_LEN: usize = 46;
 const LOCAL_HEADER_LEN: usize = 30;
@@ -120,6 +121,7 @@ pub fn parse_wsz_bytes(archive: &[u8]) -> Result<ParsedWszSkin, WszError> {
     let mut text_sheets = BTreeMap::new();
     let mut seen = BTreeSet::new();
     let mut total_unpacked = 0_u64;
+    let mut total_decoded_rgba = 0_usize;
 
     for entry in &entries {
         let key = canonical_key(&entry.meta.name)?;
@@ -143,7 +145,18 @@ pub fn parse_wsz_bytes(archive: &[u8]) -> Result<ParsedWszSkin, WszError> {
             // decoder must never be called on an unvalidated header.
             let bytes = plain_bmp(&bytes).unwrap_or(bytes);
             if let Ok(info) = validate_bmp_header(&bytes) {
+                let rgba_len = usize::try_from(info.width)
+                    .ok()
+                    .and_then(|w| usize::try_from(info.height).ok().and_then(|h| w.checked_mul(h)))
+                    .and_then(|px| px.checked_mul(4));
+                let Some(next_total) = rgba_len.and_then(|n| total_decoded_rgba.checked_add(n)) else {
+                    return Err(WszError::MalformedBmp("decoded RGBA pixel budget overflow"));
+                };
+                if next_total > MAX_DECODED_RGBA_BYTES {
+                    return Err(WszError::MalformedBmp("skin exceeds 64 MiB decoded pixel budget"));
+                }
                 if let Ok(rgba) = decode_bmp(&bytes) {
+                    total_decoded_rgba = next_total;
                     bitmaps.insert(base, DecodedBmp { info, rgba });
                 }
             }
@@ -1356,5 +1369,41 @@ mod tests {
             error,
             WszError::Policy(SkinPolicyError::OverlappingRecords)
         ));
+    }
+
+    #[test]
+    fn rejects_decoded_rgba_budget_over_64_mib() {
+        // Five 1-bpp 2048x2048 BMPs (~512 KiB each uncompressed) expand to 5 * 16 MiB = 80 MiB RGBA (> 64 MiB cap).
+        let mut bmp = Vec::new();
+        let row_bytes = 2048_u32 / 8; // 256 bytes/row (4-byte aligned)
+        let image_size = row_bytes * 2048;
+        let pixel_offset = 54 + 8; // 2-color palette
+        bmp.extend_from_slice(BMP_MAGIC);
+        push_u32(&mut bmp, pixel_offset + image_size);
+        push_u32(&mut bmp, 0);
+        push_u32(&mut bmp, pixel_offset);
+        push_u32(&mut bmp, 40);
+        push_u32(&mut bmp, 2048);
+        push_u32(&mut bmp, 2048);
+        push_u16(&mut bmp, 1);
+        push_u16(&mut bmp, 1);
+        push_u32(&mut bmp, 0);
+        push_u32(&mut bmp, image_size);
+        push_u32(&mut bmp, 0);
+        push_u32(&mut bmp, 0);
+        push_u32(&mut bmp, 2);
+        push_u32(&mut bmp, 0);
+        bmp.extend_from_slice(&[0, 0, 0, 0, 255, 255, 255, 0]);
+        bmp.resize((pixel_offset + image_size) as usize, 0);
+
+        let entries = vec![
+            TestEntry::new("main.bmp", bmp.clone(), 8),
+            TestEntry::new("titlebar.bmp", bmp.clone(), 8),
+            TestEntry::new("cbuttons.bmp", bmp.clone(), 8),
+            TestEntry::new("text.bmp", bmp.clone(), 8),
+            TestEntry::new("volume.bmp", bmp, 8),
+        ];
+        let error = expect_error(parse_wsz_bytes(&make_zip(&entries)));
+        assert!(matches!(error, WszError::MalformedBmp(_)), "got {error:?}");
     }
 }

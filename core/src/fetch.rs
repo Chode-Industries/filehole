@@ -93,8 +93,9 @@ enum Phase { New, Checking, Settling, Going }
 
 /// Looking through what's on disk from an earlier time.
 /// `sure`: pieces before this one held the sender's bytes when they came. If they don't any more, these are other files.
-struct Check { next: u32, only: Option<Vec<bool>>, sure: u32, slots: usize, asked: HashMap<u32, Vec<(u32, Sum)>> }
-impl Check { fn new(only: Option<Vec<bool>>) -> Self { Check { next: 0, only, sure: 0, slots: 0, asked: HashMap::new() } } }
+/// `strict`: sender identity changed under the same display name; require cryptographic proof of retained bytes (missing/null sums reject).
+struct Check { next: u32, only: Option<Vec<bool>>, sure: u32, strict: bool, matched: u32, slots: usize, asked: HashMap<u32, Vec<(u32, Sum)>> }
+impl Check { fn new(only: Option<Vec<bool>>) -> Self { Check { next: 0, only, sure: 0, strict: false, matched: 0, slots: 0, asked: HashMap::new() } } }
 
 struct State {
     real: u64, total: u64, count: u32, left: u32, have: Bits, known: Bits, sums: Sums, busy: HashMap<u32, u32>, saving: HashSet<u32>, avail: Vec<u16>,
@@ -279,12 +280,16 @@ impl Fetching {
     pub fn sums(&self, q: u32, sums: Vec<Option<Sum>>) {
         self.run(|st, a| {
             if let Some(mine) = st.check.as_mut().and_then(|c| c.asked.remove(&q)) {
-                let sure = st.check.as_ref().map_or(0, |c| c.sure);
-                // No answer for a piece is not a yes: then it's fetched again.
+                let (sure, strict) = st.check.as_ref().map_or((0, false), |c| (c.sure, c.strict));
+                // No answer for a piece is not a yes: then it's fetched again (or rejected outright under strict identity change).
                 for (k, (i, sum)) in mine.into_iter().enumerate() {
                     match sums.get(k).copied().flatten() {
-                        Some(s) if s == sum => { st.know(i, sum); st.mark(i, a) }
-                        Some(_) if i < sure => { st.paused = true; st.over_again(None, a); return a.push(Act::Others) }
+                        Some(s) if s == sum => {
+                            if let Some(c) = st.check.as_mut() { c.matched += 1 }
+                            st.know(i, sum); st.mark(i, a);
+                        }
+                        Some(_) if i < sure => { st.paused = true; st.over_again(None, false, a); return a.push(Act::Others) }
+                        None if strict && i < sure => { st.paused = true; st.over_again(None, false, a); return a.push(Act::Others) }
                         _ => {}
                     }
                 }
@@ -322,7 +327,11 @@ impl Fetching {
     /// The sender is back and says these are the same files, maybe padded differently. That's not taken on trust: everything on disk is
     /// read again and compared with what they have now, the last piece too, before anything new is asked for.
     /// All sources are forgotten: say again who has what.
-    pub fn again(&self, pad: u64) {
+    pub fn again(&self, pad: u64) { self.again_strict(pad, false) }
+
+    /// Same as `again`, but when `strict` is true (a replacement member under the same display name), missing/`None` sums or zero
+    /// matching pieces fail closed with `FetchOut::others` instead of silently refetching from the newcomer.
+    pub fn again_strict(&self, pad: u64, strict: bool) {
         self.run(|st, a| {
             if st.closed || st.over { return }
             st.shut_all(a);
@@ -332,7 +341,7 @@ impl Fetching {
             if st.phase == Phase::New && !st.begun { return st.empty() }
             // Pieces with padding in them change when the padding does.
             let sure = if total == before { st.count } else { (st.real / PIECE as u64) as u32 };
-            st.over_again(Some(sure), a)
+            st.over_again(Some(sure), strict, a)
         })
     }
 
@@ -352,6 +361,8 @@ impl Fetching {
     /// For `haves`: lowest bit first.
     pub fn have_bits(&self) -> Vec<u8> { hold(&self.st).have.bytes() }
     pub fn have(&self) -> Vec<bool> { let st = hold(&self.st); (0..st.count).map(|i| st.have.get(i)).collect() }
+    /// True once at least one piece has been verified and saved.
+    pub fn has_any(&self) -> bool { let st = hold(&self.st); st.count > st.left }
     /// Of the real size, including pieces that are partly in.
     pub fn done_bytes(&self) -> u64 { let st = hold(&self.st); st.moved().min(st.real) }
     /// The same with padding, for `have.n`.
@@ -390,7 +401,9 @@ impl Fetching {
             Ok(old) => self.run(|st, a| {
                 if st.writing > 0 { return } // the last write looks again
                 let Some(c) = st.check.as_mut().filter(|c| c.slots == 0 && c.next == 0) else { return };
-                if old { c.slots = ASKING; for _ in 0..ASKING { a.push(Act::CheckSlot) } } else { st.check = None; st.phase = Phase::Settling; a.push(Act::Settle) }
+                if old { c.slots = ASKING; for _ in 0..ASKING { a.push(Act::CheckSlot) } }
+                else if c.strict { st.paused = true; st.over_again(None, false, a); a.push(Act::Others) }
+                else { st.check = None; st.phase = Phase::Settling; a.push(Act::Settle) }
             }),
         }
     }
@@ -419,7 +432,11 @@ impl Fetching {
             let Some(c) = st.check.as_mut() else { return };
             if mine.is_empty() {
                 c.slots = c.slots.saturating_sub(1);
-                if c.slots == 0 { st.check = None; st.phase = Phase::Settling; a.push(Act::Settle) }
+                if c.slots == 0 {
+                    let failed_strict = c.strict && c.matched == 0;
+                    if failed_strict { st.paused = true; st.over_again(None, false, a); a.push(Act::Others) }
+                    else { st.check = None; st.phase = Phase::Settling; a.push(Act::Settle) }
+                }
             } else { a.push(Act::Sums(q, mine.iter().map(|m| m.0).collect())); c.asked.insert(q, mine); }
         });
     }
@@ -428,7 +445,7 @@ impl Fetching {
     fn settle(&self) {
         let (have, total, round) = { let st = hold(&self.st); if st.closed || st.phase != Phase::Settling || st.writing > 0 { return } (st.have.words().to_vec(), st.total, st.round) };
         match self.sink.begin(&have, total) {
-            Err(t) if t.kind == Kind::Moved => self.run(|st, a| if !st.closed && st.round == round { st.over_again(Some(0), a) }),
+            Err(t) if t.kind == Kind::Moved => self.run(|st, a| if !st.closed && st.round == round { st.over_again(Some(0), false, a) }),
             Err(t) => self.fail(t),
             Ok(()) => self.run(|st, a| {
                 if st.closed || st.phase != Phase::Settling { return }
@@ -456,7 +473,7 @@ impl Fetching {
             if st.phase == Phase::Checking && st.writing == 0 { a.push(Act::Look) }
             if trouble.is_none() { st.fill(a); st.maybe_done(a) }
             // A file we were relying on changed under us: look at everything again.
-            if trouble.as_ref().is_some_and(|t| t.kind == Kind::Moved) { trouble = None; if st.round == s.round { st.shut_all(a); st.over_again(Some(0), a) } }
+            if trouble.as_ref().is_some_and(|t| t.kind == Kind::Moved) { trouble = None; if st.round == s.round { st.shut_all(a); st.over_again(Some(0), false, a) } }
             trouble
         });
         if let Some(t) = trouble { self.fail(t) }
@@ -566,14 +583,17 @@ impl State {
     }
 
     /// Nothing counts until it has been read from disk and compared again. `sure`: what we had before this piece should still match.
-    fn over_again(&mut self, sure: Option<u32>, a: &mut Acts) {
+    fn over_again(&mut self, sure: Option<u32>, strict: bool, a: &mut Acts) {
         // If we were in the middle of looking, what's left to look at is the same as when that began.
         let was = self.check.take();
         let mut check = Check::new(None);
         if let Some(sure) = sure {
             let looking = self.phase == Phase::Checking;
             let had: Vec<bool> = (0..self.count).map(|i| self.have.get(i)).collect();
-            (check.only, check.sure) = match was { Some(c) if looking => (c.only, c.sure.min(sure)), _ => (Some(had), sure) };
+            (check.only, check.sure, check.strict) = match was {
+                Some(c) if looking => (c.only, c.sure.min(sure), strict || c.strict),
+                _ => (Some(had), sure, strict),
+            };
         }
         self.empty();
         self.round += 1;

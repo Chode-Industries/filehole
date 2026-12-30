@@ -467,6 +467,20 @@ fn no_answer_is_not_a_yes() {
     assert!(p.f.bytes() - was >= 12 * MB);
 }
 
+/// A replacement identity under the same display name who omits sums (or mismatches) is rejected with `Others`.
+#[test]
+fn strict_identity_change_rejects_missing_sums() {
+    let p = Pair::new(37, Weather { up: 60e6, ..Default::default() }, &[12 * MB], false, false);
+    p.f.check_and_begin(None);
+    assert!(p.g.wait(20, || p.f.done_bytes() > 6 * MB));
+    p.f.drop_source("a");
+    p.g.mute.store(1, SeqCst);
+    p.f.again_strict(0, true);
+    p.f.source("a", true, false); p.f.hears_all("a");
+    assert!(p.g.wait(20, || p.g.others.load(SeqCst)));
+    assert!(!p.g.done.load(SeqCst));
+}
+
 #[test]
 fn other_files_under_the_same_names() {
     let p = Pair::new(15, Weather { up: 30e6, ..Default::default() }, &[20 * MB], false, false);

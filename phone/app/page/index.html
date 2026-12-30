@@ -72,7 +72,7 @@ const screens = {
     h('details', {}, h('summary', {}, 'Privacy'),
       flip('Find each other through Tor', 'tor', S.tor), h('p', { class: 'soft small' }, 'The trackers that introduce you don’t see your address. Needs the Orbot app running. The files still go straight across.'),
       h('div', { class: 'line' }), flip('Hide my address from the others', 'hide', S.hide), h('p', { class: 'soft small' }, 'Everything goes through a relay, which is slower. If you open the room, type the relay’s address.'), S.hide && h('div', { class: 'gap' }, field('relay', 'https://relay.example'))),
-    h('p', { class: 'soft small gap' }, RISK)],
+    h('p', { class: 'soft small gap' }, 'Screenshots are switched off in this app.'), h('p', { class: 'soft small gap' }, RISK)],
   names: () => [
     h('h1', {}, 'Who’s it for?'), h('p', { class: 'soft' }, 'The names are made up, so no real one is needed. Change them if you like, and tell each person which is theirs.'),
     h('div', { class: 'card' }, S.names.map((n, i) => h('div', { class: 'row', 'data-k': n.k }, h('div', { class: 'grow' }, field('name' + n.k, i ? 'Their name' : 'Your name', { value: n.v })), btn('Another', 'another', n.k, 'little'), i ? S.names.length > 2 && btn('Remove', 'unname', n.k, 'little') : h('span', { class: 'soft small' }, 'you'))),

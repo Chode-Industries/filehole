@@ -133,9 +133,12 @@ fn shelf() -> Option<PathBuf> {
 }
 fn place(n: usize) -> Option<PathBuf> { Some(shelf()?.join(format!("{n}.skin"))) }
 pub fn open(p: &std::path::Path) -> Option<Vec<u8>> {
-    let m = std::fs::metadata(p).ok()?;
-    if !m.is_file() || m.len() > BIGGEST { return None }
-    std::fs::read(p).ok()
+    use std::io::Read;
+    let f = std::fs::File::open(p).ok()?;
+    if !f.metadata().ok()?.is_file() { return None }
+    let mut out = Vec::new();
+    f.take(BIGGEST + 1).read_to_end(&mut out).ok()?;
+    (out.len() as u64 <= BIGGEST).then_some(out)
 }
 /// The one that was on last time.
 pub fn last() -> Option<Vec<u8>> { open(&place(1)?) }

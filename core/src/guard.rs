@@ -16,6 +16,7 @@ const RESERVED_DEVICE_NAMES: &[&str] = &[
     "prn",
     "aux",
     "nul",
+    "com0",
     "com1",
     "com2",
     "com3",
@@ -25,6 +26,7 @@ const RESERVED_DEVICE_NAMES: &[&str] = &[
     "com7",
     "com8",
     "com9",
+    "lpt0",
     "lpt1",
     "lpt2",
     "lpt3",
@@ -609,6 +611,8 @@ mod tests {
         if let Ok(path) = path {
             assert_eq!(path.as_relative_slash(), "caf\u{00e9}/docs");
         }
+        assert_eq!(validate_single_path("COM0.txt"), Err(PathError::ReservedDeviceName));
+        assert_eq!(validate_single_path("lpt0"), Err(PathError::ReservedDeviceName));
     }
 
     proptest! {

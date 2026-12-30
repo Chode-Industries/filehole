@@ -39,7 +39,7 @@ pub(crate) enum InSt { Offer, Check, Get, Done, Stopped, Failed, Gone }
 
 /// Something someone sends us. `key` is ours and stays; `id` is the sender's offer, and changes when they come back.
 pub(crate) struct Inward {
-    pub key: LoadId, pub order: u64, pub who: String, pub pid: Option<String>, pub swarm: Vec<String>, pub serving: HashMap<String, Arc<Serving>>,
+    pub key: LoadId, pub order: u64, pub who: String, pub person: String, pending_person: Option<String>, pub pid: Option<String>, pub swarm: Vec<String>, pub serving: HashMap<String, Arc<Serving>>,
     id: String, name: String, files: Vec<(Vec<String>, u64)>, shown: Vec<(String, u64)>, total: u64, pad: u64, many: bool, one: bool, note: String, st: InSt,
     eng: Option<Arc<Fetching>>, sink: Option<Arc<DiskSink>>, folder: PathBuf, straight: bool, paused: bool, err: String, pub(crate) speed: f64, was: u64, came: HashMap<String, u64>, told: u64,
 }
@@ -264,7 +264,7 @@ impl State {
     }
 
     // ---------- receiving ----------
-    fn offered(&mut self, from: &str, who: &str, id: &str, m: &Json) {
+    fn offered(&mut self, from: &str, who: &str, person: &str, id: &str, m: &Json) {
         let short = |t: &Json| t.as_str().filter(|t| t.encode_utf16().count() <= 1000).map(clean);
         let (Some(name), Some(list)) = (short(&m["name"]), m["files"].as_array()) else { return };
         if id.is_empty() || list.is_empty() || list.len() > MOST_FILES || self.outs.iter().any(|s| s.id == id) { return }
@@ -279,33 +279,38 @@ impl State {
         let Some(pad) = m.get("pad").map_or(Some(0), whole).filter(|p| total > 0 && *p <= total / 8 + PIECE as u64) else { return };
         let name = Some(name.trim()).filter(|n| !n.is_empty()).unwrap_or("Files").to_string();
         let many = m["many"] == true;
-        self.answered(m["want"].as_str().unwrap_or(""), who);
+        self.answered(m["want"].as_str().unwrap_or(""), who, person);
         let same = |d: &Inward| alike(&d.who, who) && d.name == name && d.files == files;
+        let same_person = |d: &Inward| !d.person.is_empty() && !person.is_empty() && d.person == person;
         let known = self.ins.iter().position(|d| d.id == id);
-        if known.is_some_and(|k| !same(&self.ins[k]) || self.ins[k].pad != pad) { return }
+        if known.is_some_and(|k| !same(&self.ins[k]) || self.ins[k].pad != pad || !same_person(&self.ins[k])) { return }
         // The same files again, after a dropped connection or a reopened page: carry on.
-        if let Some(k) = known.or_else(|| self.ins.iter().position(|d| same(d) && !d.over())) { return self.back(k, from, id, pad, many) }
+        // A different identity under the same display name may only resume an active transfer that already has verified bytes on disk to prove possession.
+        let can_resume = |d: &Inward| same(d) && !d.over() && (same_person(d) || (d.busy() && d.eng.as_ref().is_some_and(|e| e.has_any())));
+        if let Some(k) = known.or_else(|| self.ins.iter().position(can_resume)) { return self.back(k, from, person, id, pad, many) }
         if self.ins.iter().filter(|d| alike(&d.who, who) && d.st == InSt::Offer).count() >= OFFERS { return }
         self.order += 1;
         let shown = files.iter().take(SHOWN).map(|(p, n)| (p.join("/"), *n)).collect();
         let key = new_id();
         self.ins.push(Inward {
-            key: key.clone(), order: self.order, id: id.into(), who: who.into(), pid: Some(from.into()), name, one: files.len() == 1 && m["one"] == true, files, shown, total, pad, many, note: clean(m["note"].as_str().unwrap_or("")).chars().take(300).collect(), st: InSt::Offer,
+            key: key.clone(), order: self.order, id: id.into(), who: who.into(), person: person.into(), pending_person: None, pid: Some(from.into()), name, one: files.len() == 1 && m["one"] == true, files, shown, total, pad, many, note: clean(m["note"].as_str().unwrap_or("")).chars().take(300).collect(), st: InSt::Offer,
             swarm: vec![], serving: HashMap::new(), eng: None, sink: None, folder: PathBuf::new(), straight: false, paused: false, err: String::new(), speed: 0.0, was: 0, came: HashMap::new(), told: u64::MAX,
         });
         self.emit(Event::Offered(key));
     }
 
     /// The sender is back with something we know.
-    fn back(&mut self, k: usize, from: &str, id: &str, pad: u64, many: bool) {
+    fn back(&mut self, k: usize, from: &str, person: &str, id: &str, pad: u64, many: bool) {
         let d = &mut self.ins[k];
+        let same_person = !d.person.is_empty() && !person.is_empty() && d.person == person;
         let old = d.pid.replace(from.into());
         if d.st == InSt::Done { let m = json!({ "t": "done", "id": id }); return self.tell(from, &m) }
         d.many = many;
-        if d.id != id {
+        if d.id != id || !same_person {
             for p in old.into_iter().chain(std::mem::take(&mut d.swarm)) { d.drop_source(&p) }
             d.id = id.into(); d.pad = pad;
-            if let Some(e) = d.eng.as_ref().filter(|_| d.busy()) { e.again(pad) }
+            if !same_person { d.pending_person = Some(person.into()) }
+            if let Some(e) = d.eng.as_ref().filter(|_| d.busy()) { e.again_strict(pad, !same_person) }
             if d.st == InSt::Get { d.st = InSt::Check } // until what's here has been compared
         }
         if !d.busy() { return }
@@ -413,7 +418,7 @@ impl State {
                 if let Some(p) = origin { self.tell(&p, &json!({ "t": "held", "id": id, "on": true })) }
                 self.emit(Event::Trouble(e));
             }
-            Fetched::Others => { self.halt(k, InSt::Offer, "These aren’t the same files as before, so nothing was mixed up. Finished files were kept.".into()); self.emit(Event::Offered(key.into())) }
+            Fetched::Others => { self.ins[k].pending_person = None; self.halt(k, InSt::Offer, "These aren’t the same files as before, so nothing was mixed up. Finished files were kept.".into()); self.emit(Event::Offered(key.into())) }
         }
     }
     /// Tells the sender how far we are, and the others which pieces we now have.
@@ -431,6 +436,7 @@ impl State {
         for k in 0..self.ins.len() {
             let d = &mut self.ins[k];
             if d.st != InSt::Check || d.eng.as_ref().is_none_or(|e| e.checking()) { continue }
+            if let Some(p) = d.pending_person.take() { d.person = p }
             d.st = InSt::Get;
             self.dirty = true;
             let d = &self.ins[k];
@@ -439,8 +445,8 @@ impl State {
     }
 
     // ---------- what other members say about files ----------
-    pub fn on_load(&mut self, t: &str, from: &str, who: &str, id: &str, m: &Json) {
-        if t == "offer" { return self.offered(from, who, id, m) }
+    pub fn on_load(&mut self, t: &str, from: &str, who: &str, person: &str, id: &str, m: &Json) {
+        if t == "offer" { return self.offered(from, who, person, id, m) }
         if let Some(k) = self.outs.iter().position(|s| s.id == id) {
             if let Some(j) = self.outs[k].to.iter().position(|p| p.pid.as_deref() == Some(from)) { self.on_ours(t, k, j, from, m) }
         } else if let Some(k) = self.ins.iter().position(|d| d.id == id) { self.on_theirs(t, k, from, m) }

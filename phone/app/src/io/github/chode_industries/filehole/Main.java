@@ -76,7 +76,7 @@ public final class Main extends Activity implements Engine.Hears {
 
   @Override protected void onCreate(Bundle state) {
     super.onCreate(state);
-    if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false); else getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE); // keeps the room's picture off the recent apps screen
+    getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE); // no screenshots, no recordings, and no picture of it among the recent apps
     files = new Files(this);
     mover.execute(files::sweep);
     Files.wipe(new File(getDataDir(), "app_webview")); // nothing of the last room's should be there. Now it can't be.

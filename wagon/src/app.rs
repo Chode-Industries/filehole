@@ -35,7 +35,7 @@ pub struct SendTo { pub items: Vec<Item>, pub to: Vec<(String, bool)>, pub at: u
 #[derive(Clone, PartialEq, Debug)]
 pub enum Need { Knock(u64), Offer(LoadId), Ask(String) }
 
-pub enum Effect { Bell, Copy(String) }
+pub enum Effect { Bell, Copy(String), ClearClipboard }
 
 /// A row in the list of files: something asked for, or something moving.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -290,9 +290,12 @@ impl App {
         self.live = None;
         self.room = Room::default();
         self.motion = Motion::default();
+        for n in &mut self.names { hole_core::wipe_str(n) }
         self.names.clear();
+        self.chat.clear(); self.link.clear(); self.own.clear();
         (self.chat, self.link, self.own) = (Field::new("", 2000, true), Field::new("", 600, false), Field::new("", 40, false));
         self.links = None;
+        self.effects.push(Effect::ClearClipboard);
         (self.sel, self.need, self.toast, self.typing, self.hidden, self.stealth, self.hiding, self.up) = (None, None, None, false, false, false, false, 0);
     }
 

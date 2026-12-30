@@ -491,8 +491,10 @@ impl Conn {
 
 /// Answers a STUN question with the address it came from.
 pub fn stun(q: &[u8], from: SocketAddr) -> Option<Vec<u8>> {
-    if q.len() < 20 || q[..2] != [0, 1] || q[4..8] != [0x21, 0x12, 0xa4, 0x42] || q.len() != 20 + u16::from_be_bytes([q[2], q[3]]) as usize { return None }
-    let from = SocketAddr::new(home_v4(from.ip()), from.port());
+    let ip = home_v4(from.ip());
+    let bad_ip = ip.is_unspecified() || ip.is_multicast() || matches!(ip, IpAddr::V4(v) if v.is_broadcast());
+    if from.port() == 0 || bad_ip || q.len() < 20 || q[..2] != [0, 1] || q[4..8] != [0x21, 0x12, 0xa4, 0x42] || q.len() != 20 + u16::from_be_bytes([q[2], q[3]]) as usize { return None }
+    let from = SocketAddr::new(ip, from.port());
     let mask = &q[4..20];
     let mut a = vec![0, if from.is_ipv4() { 1 } else { 2 }];
     a.extend((from.port() ^ 0x2112).to_be_bytes());
@@ -520,21 +522,25 @@ pub fn run(s: Setup, stop: &AtomicBool, ready: impl FnOnce(SocketAddr, Option<So
     ready(l.local_addr()?, u.as_ref().and_then(|u| u.local_addr().ok()));
     let mut r = Relay { only: s.only, carried: s.carried, conns: HashMap::new(), rooms: HashMap::new(), next: 2, how: s.limits, proxy: s.behind_proxy, stun: u.as_ref().and_then(|u| u.local_addr().ok()).map(|a| a.port()), from: HashMap::new(), new: 0, dirty: HashSet::new(), held: BTreeSet::new() };
     let mut events = Events::with_capacity(1024);
-    let (mut tidied, mut knocking) = (Instant::now(), false);
+    let (mut tidied, mut knocking, mut asked) = (Instant::now(), false, false);
     while !stop.load(SeqCst) {
         let half = Duration::from_millis(500);
-        let wait = if !r.dirty.is_empty() { Duration::ZERO } else { r.held.first().map_or(half, |h| (h.0.saturating_duration_since(Instant::now()) + Duration::from_millis(1)).min(half)) };
+        let wait = if asked || !r.dirty.is_empty() { Duration::ZERO } else { r.held.first().map_or(half, |h| (h.0.saturating_duration_since(Instant::now()) + Duration::from_millis(1)).min(half)) };
         if let Err(e) = poll.poll(&mut events, Some(wait)) { if e.kind() != ErrorKind::Interrupted { return Err(e) } }
         for e in &events {
             if e.token() == door { knocking = true
-            } else if e.token() == udp {
-                let mut b = [0; 600];
-                while let Some((n, from)) = u.as_ref().and_then(|u| u.recv_from(&mut b).ok()) { if let (Some(a), Some(u)) = (stun(&b[..n], from), &u) { let _ = u.send_to(&a, from); } }
+            } else if e.token() == udp { asked = true
             } else if let Some(c) = r.conns.get_mut(&e.token().0) {
                 if e.is_readable() { c.readable = true }
                 if e.is_writable() { c.stuck = false }
                 r.dirty.insert(e.token().0);
             }
+        }
+        // Some at a time, so a flood of STUN questions can never starve the rooms. The rest wait for the next round.
+        for _ in 0..if asked { 64 } else { 0 } {
+            let mut b = [0; 600];
+            let Some((n, from)) = u.as_ref().and_then(|u| u.recv_from(&mut b).ok()) else { asked = false; break };
+            if let (Some(a), Some(u)) = (stun(&b[..n], from), &u) { let _ = u.send_to(&a, from); }
         }
         while knocking {
             match l.accept() {
@@ -553,4 +559,20 @@ pub fn run(s: Setup, stop: &AtomicBool, ready: impl FnOnce(SocketAddr, Option<So
         for t in std::mem::take(&mut r.dirty) { if !r.work(t) { r.drop_conn(t, &poll) } }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stun_rejects_port_zero_and_non_unicast() {
+        let mut req = [0u8; 20];
+        req[1] = 1;
+        req[4..8].copy_from_slice(&[0x21, 0x12, 0xa4, 0x42]);
+        assert!(stun(&req, "203.0.113.5:40000".parse().unwrap()).is_some());
+        for bad in ["203.0.113.5:0", "0.0.0.0:40000", "255.255.255.255:40000", "224.0.0.1:40000", "[::]:40000", "[ff02::1]:40000"] {
+            assert!(stun(&req, bad.parse().unwrap()).is_none(), "{bad}");
+        }
+    }
 }

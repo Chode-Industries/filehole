@@ -23,7 +23,7 @@ impl Field {
     pub fn new(s: &str, max: usize, lines: bool) -> Self { let bits = split(s); Field { at: bits.len(), bits, max, lines } }
     pub fn text(&self) -> String { self.bits.concat() }
     pub fn empty(&self) -> bool { self.bits.is_empty() }
-    pub fn clear(&mut self) { self.bits.clear(); self.at = 0 }
+    pub fn clear(&mut self) { for b in &mut self.bits { hole_core::wipe_str(b) } self.bits.clear(); self.at = 0 }
 
     pub fn insert(&mut self, s: &str) {
         let s: String = s.chars().filter_map(|c| match c { '\n' if self.lines => Some('\n'), '\n' | '\t' => Some(' '), '\u{200d}' | '\u{fe0f}' => Some(c), c => (!gone(c)).then_some(c) }).collect();

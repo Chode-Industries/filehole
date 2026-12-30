@@ -50,7 +50,7 @@ impl Drop for Terminal { fn drop(&mut self) { restore() } }
 
 pub fn restore() { if INSIDE.swap(false, SeqCst) { os::restore() } }
 
-pub use os::{closing_done, copy, downloads, drives, free_space};
+pub use os::{clear_clipboard, closing_done, copy, downloads, drives, free_space};
 
 /// The Go program's own main, for the door and the temporary link. Returns its exit code.
 #[cfg(go_inside)]
@@ -171,6 +171,8 @@ mod os {
 
     /// Here the clipboard is reached with an escape sequence instead, which works over SSH as well.
     pub fn copy(_: &str) -> bool { false }
+    /// A terminal doesn't say what's on the clipboard now, and it could be something of theirs. The link is dead once the room is over.
+    pub fn clear_clipboard() {}
 
     pub fn downloads() -> Option<PathBuf> {
         let home = PathBuf::from(std::env::var_os("HOME")?);
@@ -331,7 +333,21 @@ mod os {
             // Keeps the link out of Windows' clipboard history and its copies on other computers.
             give(RegisterClipboardFormatW(wide("ExcludeClipboardContentFromMonitorProcessing".as_ref()).as_ptr()), &[0, 0]);
             CloseClipboard();
+            COPIED.store(GetClipboardSequenceNumber(), std::sync::atomic::Ordering::SeqCst);
             ok
+        }
+    }
+
+    /// How often the clipboard had changed when we'd put something on it.
+    static COPIED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+    /// Takes what we copied off again, unless something else has been copied since.
+    pub fn clear_clipboard() {
+        // SAFETY: standard Win32 clipboard open/empty/close sequence with null owner window.
+        unsafe {
+            if GetClipboardSequenceNumber() != COPIED.load(std::sync::atomic::Ordering::SeqCst) || OpenClipboard(std::ptr::null_mut()) == 0 { return }
+            EmptyClipboard();
+            CloseClipboard();
         }
     }
 

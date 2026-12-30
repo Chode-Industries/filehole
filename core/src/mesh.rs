@@ -78,7 +78,7 @@ pub struct Someone { /// Stays the same for as long as it's provably the same pe
 #[derive(Clone, Default)]
 struct Entry { uid: u64, who: String, name: String, id: Option<String>, keys: Public, checked: bool, hides: bool, back: Option<[u8; 16]> }
 
-struct Ticket { uid: u64, e: u64, bytes: [u8; 16], used: bool, was: String }
+struct Ticket { uid: u64, e: u64, bytes: [u8; 16], used: bool, was: String, knocks: u32, last_knock: u64 }
 
 /// Someone on the socket who hasn't been let in. `key` is 0 until they've asked for a name and wait for an answer.
 #[derive(Clone, Default)]
@@ -144,7 +144,7 @@ pub struct Mesh {
     /// The host wants its link open. It can say so before there's a line, or while there isn't one.
     open: bool, asked: bool,
     leaving: HashMap<String, u64>,
-    waiting: BTreeMap<u32, Waiting>, doors: HashMap<u32, String>, claims: Vec<Claim>, tickets: Vec<Ticket>, there: HashSet<u32>,
+    waiting: BTreeMap<u32, Waiting>, doors: HashMap<u32, String>, claims: Vec<Claim>, tickets: Vec<Ticket>, door_knocks: VecDeque<u64>, there: HashSet<u32>,
     replay: HashMap<String, Replay>, early: Vec<Early>, last_id: u64, last_uid: u64,
     // the socket: our number on it, the host's, which try it is, and when to try again
     door: String, int: u32, host_int: u32, on: bool, ws: Option<Arc<Socket>>, line: u64, answered: bool, tries: u32, refusals: u32, again: Option<u64>,
@@ -182,7 +182,7 @@ impl Mesh {
             events: VecDeque::new(), name: String::new(), host, over: false, admitted: host, checking: true, closed_to_new: false, hides: hides || stealth, stealth,
             place, post, key: Sealer::new(&room, b"", "mesh"), room, token, keys: Keys::new(), start: Instant::now(), lanes: Arc::new(Lanes::new()),
             host_id: if host { id.clone() } else { String::new() }, id, host_keys: Public::default(), host_since: 0,
-            list: vec![], peers: BTreeMap::new(), relays: HashMap::new(), used: HashSet::new(), pass: String::new(), passes: HashMap::new(), open: false, asked: false, leaving: HashMap::new(), waiting: BTreeMap::new(), doors: HashMap::new(), claims: vec![], tickets: vec![], there: HashSet::new(),
+            list: vec![], peers: BTreeMap::new(), relays: HashMap::new(), used: HashSet::new(), pass: String::new(), passes: HashMap::new(), open: false, asked: false, leaving: HashMap::new(), waiting: BTreeMap::new(), doors: HashMap::new(), claims: vec![], tickets: vec![], door_knocks: VecDeque::new(), there: HashSet::new(),
             replay: HashMap::new(), early: vec![], last_id: 0, last_uid: 0,
             door: String::new(), int: 0, host_int: 0, on: false, ws: None, line: 0, answered: false, tries: 0, refusals: 0, again: None,
             print: String::new(), v: 0, wish: None, closing: None, told_people: vec![], told_seen: Default::default(), portal: Portal { state: "shut".into(), ..Default::default() },
@@ -238,8 +238,10 @@ impl Mesh {
             if self.place.room.is_some() {
                 let a = self.prove(n);
                 if let Some(w) = &self.ws { w.text(a.to_string()) }
-                // Better to ask the relay how we look from outside than one more company.
-                if let Some(p) = m["stun"].as_u64().and_then(|p| u16::try_from(p).ok()) { self.lanes.near(&self.place.host, p) }
+                // Better to ask the relay how we look from outside than one more company — unless hiding or using Tor.
+                if !self.hides && self.place.tor.is_none() {
+                    if let Some(p) = m["stun"].as_u64().and_then(|p| u16::try_from(p).ok()) { self.lanes.near(&self.place.host, p) }
+                }
                 return;
             }
             let mut a = json!({ "a": b64(&hmac(&self.room, &format!("door|{n}"))) });
@@ -547,16 +549,18 @@ impl Mesh {
         if fresh { self.tickets.retain(|t| t.e != e) }
         if !self.tickets.iter().any(|t| t.e == e) {
             let uid = self.uid();
-            self.tickets.push(Ticket { uid, e, bytes: random(), used: false, was: self.list[at].keys.sign.clone() });
+            self.tickets.push(Ticket { uid, e, bytes: random(), used: false, was: self.list[at].keys.sign.clone(), knocks: 0, last_knock: 0 });
         }
         let t = self.tickets.iter().rfind(|t| t.e == e)?;
         Some(format!("{base}&t={}&p={}", b64url(&t.bytes), self.print))
     }
 
+    fn tor_only(&self) -> bool { self.place.room.is_some() && self.place.tor.is_some() }
     /// Hide, or hide everyone (stealth). Only while nobody has been let in yet. Says whether it did.
     pub fn cover(&mut self, hides: bool, stealth: bool) -> bool {
         if !self.peers.is_empty() || (!self.host && self.admitted) { return false }
-        self.hides = hides || stealth; self.stealth = stealth;
+        // Going to a relay through Tor and then straight to the others would give the address away after all.
+        self.hides = hides || stealth || self.tor_only(); self.stealth = stealth;
         self.lanes.bar(self.hides);
         for e in &mut self.list { if e.id.as_ref() == Some(&self.id) { e.hides = self.hides } }
         true
@@ -660,6 +664,17 @@ impl Mesh {
         let w = Waiting { key: 0, proved: false, c: text(&m["c"]).into(), r: nonce(), n: String::new(), id, name, keys, hides, e: e.map(|at| self.list[at].uid), t: t.map(|k| self.tickets[k].uid), was, expected, knocks };
         if let (true, false, Some(at)) = (expected, self.checking, e) { return self.admit(int, w, at, false) }
         if knocks > 10 { return self.no(int, &w.id, "That’s enough tries for now.") }
+        let now = self.now();
+        if let Some(k) = t {
+            let tk = &mut self.tickets[k];
+            if tk.knocks >= 5 { return self.no(int, &w.id, "That’s enough tries for now.") }
+            if tk.last_knock != 0 && now.saturating_sub(tk.last_knock) < 1000 { return self.no(int, &w.id, "Wait a moment before trying again.") }
+            tk.knocks += 1;
+            tk.last_knock = now;
+        }
+        while self.door_knocks.front().is_some_and(|&ts| now.saturating_sub(ts) >= 10_000) { self.door_knocks.pop_front(); }
+        if self.door_knocks.len() >= 20 { return self.no(int, &w.id, "Too many people knocking at once. Wait a moment.") }
+        self.door_knocks.push_back(now);
         self.ask(int, w)
     }
 
@@ -1217,7 +1232,7 @@ impl Mesh {
         for r in std::mem::take(&mut self.relays).into_values() { r.end() }
         for t in &mut self.tickets { t.bytes.zeroize() }
         self.room.zeroize(); self.token.zeroize(); self.pass.zeroize(); self.passes.clear();
-        self.peers.clear(); self.list.clear(); self.tickets.clear(); self.waiting.clear(); self.doors.clear(); self.claims.clear(); self.early.clear(); self.replay.clear();
+        self.peers.clear(); self.list.clear(); self.tickets.clear(); self.door_knocks.clear(); self.waiting.clear(); self.doors.clear(); self.claims.clear(); self.early.clear(); self.replay.clear();
         self.leaving.clear(); self.told_people.clear(); self.told_seen = Default::default(); self.wish = None; self.closing = None; self.shutting = None;
         for s in [&mut self.name, &mut self.id, &mut self.host_id, &mut self.door, &mut self.print] { s.clear() }
         self.portal = Portal::default();

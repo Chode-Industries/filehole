@@ -10,4 +10,3 @@ android.webkit.WebView#setImportantForContentCapture/1                          
 android.window.OnBackInvokedDispatcher                                           Main.onCreate: 33
 android.window.OnBackInvokedDispatcher#registerOnBackInvokedCallback/2           Main.onCreate: 33
 android.app.Activity#getOnBackInvokedDispatcher/0                                Main.onCreate: 33
-android.app.Activity#setRecentsScreenshotEnabled/1                               Main.onCreate: 33

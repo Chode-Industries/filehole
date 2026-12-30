@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 const HELP: &str = "\
 Pump Wagon: File Hole in a terminal, by Chode Industries
 
-  pump-wagon                 open a room, or join one
-  pump-wagon <link>          join with a link (pasting it inside keeps it out of your shell's history)
+  pump-wagon                 open a room, or join one (paste links inside)
+  --link-stdin               read a room link from standard input instead of command-line arguments
 
   --look quiet|wagon         how it looks. g switches while it runs
   --theme NAME or FILE       a theme by name, or an .ini file. p steps through them
@@ -58,6 +58,14 @@ fn args() -> Result<Args, String> {
             "--relay" => a.relay = Some(next()?),
             "--tor" => a.tor = true,
             "--temporary-address" => a.temporary = true,
+            "--link-stdin" => {
+                use std::io::Read;
+                let mut buf = String::new();
+                let _ = std::io::stdin().take(4096).read_to_string(&mut buf);
+                let found = app::find_link(&buf);
+                hole_core::wipe_str(&mut buf);
+                a.link = Some(found.ok_or("No valid room link found on standard input.")?);
+            }
             "--demo" => a.demo = true,
             "--tui-shot" => a.shot = Some(PathBuf::from(next()?)),
             "--tui-size" => a.size = next()?.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).filter(|(w, h)| (20..=500).contains(w) && (8..=200).contains(h)).ok_or("--tui-size takes a size like 140x42.")?,
@@ -66,7 +74,8 @@ fn args() -> Result<Args, String> {
             "--list-themes" => a.list = true,
             "--bench" => a.bench = true,
             _ if s.starts_with('-') => return Err("There’s no such option. See --help.".into()),
-            _ => a.link = Some(app::find_link(&s).ok_or("That isn’t a room link. It starts with https:// and has #k= in it. Put it in quotes.")?),
+            _ if s.contains("#k=") || app::find_link(&s).is_some() => return Err("For safety, room links with #k= aren’t accepted on the command line (other processes and shell history can read them). Start pump-wagon and paste the link inside, or pass --link-stdin.".into()),
+            _ => return Err("There’s no such option. See --help.".into()),
         }
     }
     Ok(a)
@@ -153,6 +162,7 @@ fn live(mut app: App, colours: Colours) -> Result<(), String> {
     let mut out = String::new();
     // How long the last frame took to go out: a slow line gets fewer of them.
     let mut slow = Duration::ZERO;
+    let mut copied_link = false;
     loop {
         fresh |= app.tick(t0.elapsed().as_secs_f32());
         let (w, h) = term.size();
@@ -168,7 +178,8 @@ fn live(mut app: App, colours: Colours) -> Result<(), String> {
         for e in app.effects.drain(..).collect::<Vec<_>>() {
             match e {
                 Effect::Bell => out.push('\x07'),
-                Effect::Copy(s) => { let sure = sys::copy(&s); if !sure { out.push_str(&format!("\x1b]52;c;{}\x07", base64(s.as_bytes()))) } app.say(if sure { "Copied." } else { "Copied, if your terminal allows it. If not, select the link with the mouse." }); fresh = true }
+                Effect::Copy(s) => { copied_link = true; let sure = sys::copy(&s); if !sure { out.push_str(&format!("\x1b]52;c;{}\x07", base64(s.as_bytes()))) } app.say(if sure { "Copied." } else { "Copied, if your terminal allows it. If not, select the link with the mouse." }); fresh = true }
+                Effect::ClearClipboard => if copied_link { copied_link = false; sys::clear_clipboard() }
             }
         }
         if fresh && ready {
@@ -185,6 +196,7 @@ fn live(mut app: App, colours: Colours) -> Result<(), String> {
         if !input.is_empty() { fresh = true }
         for i in input.iter().cloned() { if i == Input::Resize { old = None; } app.input(i) }
     }
+    if copied_link { sys::clear_clipboard() }
     drop(app);
     drop(term);
     sys::closing_done();

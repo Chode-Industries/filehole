@@ -44,7 +44,7 @@ pub(crate) enum Msg {
 }
 
 /// Something asked for, by us or by someone else.
-struct Ask { id: String, name: String, pid: Option<String>, note: String, mine: bool, refused: bool }
+struct Ask { id: String, name: String, person: String, pid: Option<String>, note: String, mine: bool, refused: bool }
 
 pub(crate) struct State {
     pub tx: Sender<Msg>,
@@ -123,6 +123,8 @@ pub fn start(how: Start) -> Result<Handle, String> {
                 place.port = d.port;
                 door = Some(d);
             } else { place.tor = tor }
+            // On a relay with Tor enabled, bar direct clearnet UDP/STUN/QUIC so the real IP cannot leak.
+            let hiding = hiding || (door.is_none() && tor.is_some());
             run(place, key, vec![], ticket, hiding, false, None, door, move |s| s.mesh.expect(&print)) }
         Start::Host { me, people, hiding, stealth, through, tor } => {
             let tor = tor_or(tor)?;
@@ -146,7 +148,8 @@ pub fn start(how: Start) -> Result<Handle, String> {
                     (place, crate::crypto::random::<32>().to_vec(), token, None)
                 }
             };
-            run(place, key, token, String::new(), hiding || stealth, stealth, h, door, move |s| {
+            let hiding = hiding || stealth || (door.is_none() && tor.is_some());
+            run(place, key, token, String::new(), hiding, stealth, h, door, move |s| {
                 s.mesh.me(&me);
                 for p in &people { s.mesh.add_name(p); }
                 s.stage = Stage::Inside;
@@ -336,9 +339,12 @@ impl State {
         self.seen = now;
         self.roster_loads(&here);
         let mut again = vec![];
+        let people_who: Vec<(String, String)> = self.mesh.people().into_iter().map(|p| (p.name, p.who)).collect();
         self.asks.retain_mut(|a| {
             if !a.mine { return a.pid.as_ref().is_some_and(|p| here.contains(p)) }
-            let id = self.seen.iter().find(|p| alike(&p.0, &a.name)).and_then(|p| p.1.clone());
+            let current_who = people_who.iter().find(|p| alike(&p.0, &a.name)).map(|p| p.1.as_str()).unwrap_or("");
+            let same_person = a.person.is_empty() || (!current_who.is_empty() && a.person == current_who);
+            let id = if same_person { self.seen.iter().find(|p| alike(&p.0, &a.name)).and_then(|p| p.1.clone()) } else { None };
             if id != a.pid { a.pid = id; if let (Some(p), false) = (&a.pid, a.refused) { again.push((p.clone(), json!({ "t": "want", "id": a.id, "note": a.note }))) } }
             true
         });
@@ -355,7 +361,7 @@ impl State {
         match d {
             Do::PickName(n) => { if !self.mesh.admitted && !self.mesh.host { if clean_name(&n).is_empty() { self.note("Type a name first.") } else { self.mesh.claim(&n, "") } } }
             Do::Hiding(true) | Do::Stealth(true) if self.door.is_some() => self.note("The others meet at the computer of the person who opened this room, so nobody’s address can be hidden from it. For that, open a room at a temporary address or on a relay."),
-            Do::Hiding(on) => { let s = self.mesh.stealth; if on != self.mesh.hides && !self.mesh.cover(on, s) { self.note("Hiding your address only works from before you come in.") } }
+            Do::Hiding(on) => { let s = self.mesh.stealth; if on != self.mesh.hides { if !self.mesh.cover(on, s) { self.note("Hiding your address only works from before you come in.") } else if self.mesh.hides != on { self.note("It stays hidden while you go through Tor.") } } }
             Do::Stealth(on) => {
                 // In an open room it can't hide what others have seen already, but the rest still counts.
                 if on { self.mesh.cover(true, true); self.stealth = true; self.padding = true }
@@ -376,9 +382,9 @@ impl State {
             Do::Pause(id, on) => self.pause(&id, on),
             Do::Stop(id) => self.stop(&id),
             Do::AskFor { from, note } => {
-                let (id, pid, note) = (new_id(), self.here(&from), clean(&note).chars().take(300).collect::<String>());
+                let (id, pid, person, note) = (new_id(), self.here(&from), self.person(&from), clean(&note).chars().take(300).collect::<String>());
                 if let Some(p) = &pid { self.tell(p, &json!({ "t": "want", "id": id, "note": note })) }
-                self.asks.push(Ask { id, name: from, pid, note, mine: true, refused: false });
+                self.asks.push(Ask { id, name: from, person, pid, note, mine: true, refused: false });
             }
             Do::RefuseAsk(id) => {
                 let Some(k) = self.asks.iter().position(|a| a.id == id) else { return };
@@ -425,6 +431,7 @@ impl State {
     /// Nothing here trusts what comes in: a bad message is ignored and never touches anyone else's transfer.
     fn listen(&mut self, from: &str, m: &Json) {
         let Some(who) = self.name_of(from).filter(|_| self.inside()) else { return };
+        let person = self.person(&who);
         if m.get("id").is_some_and(|i| i.as_str().is_none_or(|i| i.is_empty() || i.len() > 40)) { return }
         let id = m["id"].as_str().unwrap_or("");
         match m["t"].as_str().unwrap_or("") {
@@ -440,18 +447,20 @@ impl State {
             "want" => {
                 if id.is_empty() || self.asks.iter().any(|a| a.id == id) || self.asks.iter().filter(|a| !a.mine && a.pid.as_deref() == Some(from)).count() >= 20 { return }
                 let note = clean(m["note"].as_str().unwrap_or("")).chars().take(300).collect();
-                self.asks.push(Ask { id: id.into(), name: who, pid: Some(from.into()), note, mine: false, refused: false });
+                self.asks.push(Ask { id: id.into(), name: who, person, pid: Some(from.into()), note, mine: false, refused: false });
             }
             "wantno" => {
-                if let Some(a) = self.asks.iter_mut().find(|a| a.id == id && a.mine && alike(&a.name, &who)) { a.refused = true }
+                if let Some(a) = self.asks.iter_mut().find(|a| a.id == id && a.mine && alike(&a.name, &who) && (a.person.is_empty() || a.person == person)) { a.refused = true }
                 self.asks.retain(|a| a.mine || a.id != id || a.pid.as_deref() != Some(from));
             }
             "limit" => self.limiter(from).set_theirs(m["n"].as_f64().filter(|n| *n > 0.0)),
-            t => self.on_load(t, from, &who, id, m),
+            t => self.on_load(t, from, &who, &person, id, m),
         }
     }
     /// They sent something we had asked for.
-    pub fn answered(&mut self, id: &str, who: &str) { self.asks.retain(|a| !(a.mine && a.id == id && alike(&a.name, who))) }
+    pub fn answered(&mut self, id: &str, who: &str, person: &str) {
+        self.asks.retain(|a| !(a.mine && a.id == id && alike(&a.name, who) && (a.person.is_empty() || a.person == person)))
+    }
     /// If this one person asked us for something, this answers it.
     pub fn answers(&mut self, to: &[String]) -> Option<String> {
         let [one] = to else { return None };
@@ -582,6 +591,12 @@ impl State {
     fn finale(&mut self) {
         let why = self.over.take().unwrap_or_default();
         self.drop_loads();
+        crate::crypto::wipe_str(&mut self.ticket);
+        for l in &mut self.chat { crate::crypto::wipe_str(&mut l.who); crate::crypto::wipe_str(&mut l.text) }
+        for k in &mut self.knocks { crate::crypto::wipe_str(&mut k.name); for c in &mut k.codes { crate::crypto::wipe_str(c) } }
+        for (_, c) in &mut self.codes { crate::crypto::wipe_str(c) }
+        for a in &mut self.asks { crate::crypto::wipe_str(&mut a.name); crate::crypto::wipe_str(&mut a.note) }
+        for (n, _) in &mut self.names { crate::crypto::wipe_str(n) }
         self.chat.clear(); self.knocks.clear(); self.codes.clear(); self.asks.clear(); self.names.clear(); self.seen.clear(); self.heard.clear(); self.speeds.clear(); self.limiters.clear(); self.told_limit.clear(); self.were_here.clear();
         for c in self.channels.drain(..) { c.2.end() }
         self.mesh.hang_up(600);

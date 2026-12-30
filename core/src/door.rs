@@ -38,8 +38,11 @@ const MOST_ADDRESSES: usize = 16;
 const SEEK: Duration = Duration::from_secs(40); // how long someone's addresses are tried
 const STUCK: Duration = Duration::from_secs(6); // before the router is asked for help
 const CHUNK: usize = 64 << 10;
-const MOST_LINES: usize = 200;
-const LINES_EACH: usize = 8; // from one address
+const MOST_LINES: usize = 64;
+const LINES_EACH: usize = 4; // from one address
+const MAX_SEEK: usize = 64;
+const NOTES_EACH: u32 = 6; // from one person in two seconds
+const MAX_PROBES_PER_TICK: usize = 32;
 const STREAMS: u32 = 8;
 const IDLE: Duration = Duration::from_secs(20); // a line with nothing on it
 const FRESH: Duration = Duration::from_secs(20); // how often we look at our own address again
@@ -103,7 +106,7 @@ impl Door {
             poll, rx, tx: tx.clone(), waker: waker.clone(), role, end: quic::Endpoint::new(me.endpoint.clone(), server, true, None), me,
             ask: hmac(room, "door question"), seal: Sealer::new(room, b"", "door note"), hash: name(&hmac(room, "tracker number")), peer: name(&hmac(&word, "peer")),
             trackers: trackers().into_iter().map(|url| Tracker { url, socket: None, line: 0, up: false, tries: 0, next: Some(Instant::now()) }).collect(), up: up.clone(),
-            tor, socks: vec![], next_token: 2, seek: HashMap::new(), known: HashMap::new(), asked: HashMap::new(), lines: HashMap::new(), tubes: HashMap::new(), waiting: vec![], going: None, far: None,
+            tor, socks: vec![], next_token: 2, seek: HashMap::new(), peer_seen: HashMap::new(), known: HashMap::new(), asked: HashMap::new(), lines: HashMap::new(), tubes: HashMap::new(), waiting: vec![], going: None, far: None,
             stuck: None, asked_router: false, opening: None, stun: vec![], without: Some(Instant::now()), looked: None, fresh: Instant::now(), beat: Instant::now(),
         };
         let t = std::thread::Builder::new().name("door".into()).spawn(move || w.run()).ok()?;
@@ -148,6 +151,9 @@ struct Work {
     socks: Vec<Sock>, next_token: usize,
     /// Addresses being tried: until when, when next, and how often so far.
     seek: HashMap<SocketAddr, (Instant, Instant, u32)>,
+    /// How many notes someone has sent lately, so a leaked link cannot flood outbound probes. A few in a row are normal: one comes by
+    /// each tracker, and the first can be from before they knew their address from outside.
+    peer_seen: HashMap<String, (Instant, u32)>,
     /// Who has shown that they have the link, from which address, on which socket.
     known: HashMap<(usize, SocketAddr), Instant>,
     asked: HashMap<[u8; 8], (usize, SocketAddr, Instant)>,
@@ -308,6 +314,15 @@ impl Work {
                     self.far = Some(p);
                 }
                 let now = Instant::now();
+                if let Some(pid) = v["peer_id"].as_str() {
+                    if self.peer_seen.len() >= 256 { self.peer_seen.retain(|_, s| now.saturating_duration_since(s.0) < Duration::from_secs(30)); }
+                    if self.peer_seen.len() < 256 || self.peer_seen.contains_key(pid) {
+                        let s = self.peer_seen.entry(pid.to_string()).or_insert((now, 0));
+                        if now.saturating_duration_since(s.0) >= Duration::from_secs(2) { *s = (now, 0) }
+                        s.1 += 1;
+                        if s.1 > NOTES_EACH { return }
+                    }
+                }
                 self.stuck.get_or_insert(now);
                 for a in o["a"].as_array().into_iter().flatten().take(MOST_ADDRESSES).filter_map(|a| a.as_str()?.parse::<SocketAddr>().ok()) { self.try_at(a, now) }
                 if self.host() {
@@ -323,7 +338,7 @@ impl Work {
         let ip = a.ip();
         let here = self.socks.iter().any(|s| s.here.ip().is_loopback());
         if ip.is_unspecified() || ip.is_multicast() || a.port() < 1024 || matches!(ip, IpAddr::V4(v) if v.is_broadcast()) || (ip.is_loopback() && !here) || self.socks.iter().any(|s| s.here == a) { return }
-        if self.seek.len() >= 256 && !self.seek.contains_key(&a) { return }
+        if self.seek.len() >= MAX_SEEK && !self.seek.contains_key(&a) { return }
         self.seek.entry(a).and_modify(|s| s.0 = now + SEEK).or_insert((now + SEEK, now, 0));
     }
 
@@ -352,7 +367,7 @@ impl Work {
             self.look_up();
         }
         if self.seek.is_empty() { self.stuck = None }
-        if self.stuck.is_some_and(|t| now - t > STUCK) && !self.asked_router {
+        if self.tor.is_none() && self.stuck.is_some_and(|t| now - t > STUCK) && !self.asked_router {
             self.asked_router = true;
             if let Some(SocketAddr::V4(here)) = self.socks.iter().map(|s| s.here).find(|h| matches!(h, SocketAddr::V4(v) if v.ip().is_private())) {
                 let (tx, w) = (self.tx.clone(), self.waker.clone());
@@ -368,13 +383,17 @@ impl Work {
         }
         self.seek.retain(|_, s| s.0 > now);
         let going = self.going.is_some();
+        let mut sent_probes = 0usize;
         for (a, s) in self.seek.iter_mut().filter(|s| s.1.1 <= now) {
+            if !going && sent_probes >= MAX_PROBES_PER_TICK { break }
             (s.1, s.2) = (now + Duration::from_millis(match s.2 { 0..=10 => 100, 11..=30 => 250, _ => 1000 }), s.2 + 1);
             if going { continue }
             for (k, sock) in self.socks.iter().enumerate().filter(|(_, k)| k.here.is_ipv4() == a.is_ipv4()) {
+                if sent_probes >= MAX_PROBES_PER_TICK { break }
                 let n = random::<8>();
                 sock.say(*a, &probe(&self.ask, matches!(self.role, Role::Guest(..)), false, &n));
                 self.asked.insert(n, (k, *a, now));
+                sent_probes += 1;
             }
         }
         if now - self.beat > Duration::from_secs(1) {

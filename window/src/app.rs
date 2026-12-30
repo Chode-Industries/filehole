@@ -25,7 +25,7 @@ pub struct App {
     say: Option<(Instant, String)>, noticed: u64,
     draft: String, newcomer: String, sending: Option<Sending>, folder: PathBuf, straight: bool,
     picks: (Sender<Picked>, Receiver<Picked>), picking: bool,
-    asked_to_close: bool, leaving: Option<Instant>, finished: bool, demo: bool,
+    asked_to_close: bool, leaving: Option<Instant>, finished: bool, demo: bool, copied: Option<String>,
     deck: Option<Deck>, favourites: Vec<Vec<u8>>, covers: Vec<Option<egui::TextureHandle>>, shelf: bool, volume: f32, speeds: Vec<f32>, ticked: Instant, tick: usize, dice: usize,
     stealth: bool, blank: bool, esc: Option<Instant>, asking: bool, to: Vec<String>, note: String, scene: Option<Scene>, badge: Option<egui::TextureHandle>, dug: Option<(String, Instant)>, worn: Paint,
 }
@@ -35,7 +35,7 @@ impl App {
         let mut a = App {
             front: Front::Start, link: link.unwrap_or_default(), names: vec![], tor: false, hide: false, relay: String::new(), live: None, starting: None, room: Room::default(),
             say: None, noticed: 0, draft: String::new(), newcomer: String::new(), sending: None, folder: downloads(), straight: false,
-            picks: channel(), picking: false, asked_to_close: false, leaving: None, finished: false, demo: false,
+            picks: channel(), picking: false, asked_to_close: false, leaving: None, finished: false, demo: false, copied: None,
             deck: None, favourites: vec![], covers: vec![], shelf: false, volume: 1.0, speeds: vec![], ticked: Instant::now(), tick: 0, dice: std::process::id() as usize, stealth: false, blank: false, esc: None, asking: false, to: vec![], note: String::new(), scene: None, badge: None, dug: None, worn: OURS,
         };
         if demo.is_none() { a.favourites = skin::favourites(); a.covers = vec![None; a.favourites.len()]; if let Some(b) = skin::last() { a.dress(b, false) } }
@@ -80,7 +80,15 @@ impl App {
         });
     }
     fn join(&mut self) {
-        match find_link(&self.link) { Some(link) => self.start(Start::Join { link, hiding: self.hide, tor: self.tor }, if self.stealth { vec![Do::Padding(true)] } else { vec![] }), None => self.tell("That isn’t a room link. It starts with filehole: and comes from the person who opened the room.") }
+        let found = find_link(&self.link);
+        match found {
+            Some(link) => {
+                wipe_str(&mut self.link);
+                let after = if self.stealth { vec![Do::Stealth(true), Do::Padding(true)] } else { vec![] };
+                self.start(Start::Join { link, hiding: self.hide || self.stealth, tor: self.tor }, after);
+            }
+            None => self.tell("That isn’t a room link. It starts with filehole: and comes from the person who opened the room."),
+        }
     }
     fn open(&mut self) {
         let names: Vec<String> = self.names.iter().map(|n| n.trim().to_string()).collect();
@@ -148,7 +156,11 @@ impl App {
             }
         }
         if let Some((n, s)) = &self.room.notice { if *n != self.noticed { self.noticed = *n; self.say = Some((Instant::now(), s.clone())) } }
-        if let Stage::Over(_) = self.room.stage { self.live = None; self.say = None }
+        if let Stage::Over(_) = self.room.stage {
+            self.live = None; self.say = None;
+            wipe_str(&mut self.link); wipe_str(&mut self.draft);
+            self.uncopy();
+        }
     }
 
     /// The window is closing. The others are told first, and what's still moving is asked about.
@@ -172,7 +184,17 @@ impl App {
             });
         }
     }
-    fn leave(&mut self) { self.act(if self.room.host { Do::EndForEveryone } else { Do::Leave }); self.leaving = Some(Instant::now()) }
+    /// Takes the link we copied off the clipboard, unless something else has been copied since: that's theirs.
+    fn uncopy(&mut self) {
+        let Some(mut l) = self.copied.take() else { return };
+        if let Ok(mut c) = arboard::Clipboard::new() { if let Ok(mut now) = c.get_text() { if now == l { let _ = c.clear(); } wipe_str(&mut now) } }
+        wipe_str(&mut l);
+    }
+    fn leave(&mut self) {
+        wipe_str(&mut self.link); wipe_str(&mut self.draft);
+        self.act(if self.room.host { Do::EndForEveryone } else { Do::Leave });
+        self.leaving = Some(Instant::now())
+    }
 
     // ---------- before the room ----------
 
@@ -184,9 +206,11 @@ impl App {
         ui.add_space(14.0);
         title(ui, "Got a link?");
         ui.horizontal(|ui| {
-            let w = (ui.available_width() - 96.0).max(120.0);
-            let r = ui.add(TextEdit::singleline(&mut self.link).hint_text(hint("Paste it here")).desired_width(w - 24.0).margin(egui::vec2(14.0, 12.0)));
+            let w = (ui.available_width() - 180.0).max(120.0);
+            let r = ui.add(TextEdit::singleline(&mut self.link).password(true).hint_text(hint("Paste it here")).desired_width(w - 24.0).margin(egui::vec2(14.0, 12.0)));
             let go = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+            // Only when it's pressed: nobody's clipboard is read behind their back.
+            if ui.button("Paste").clicked() { match arboard::Clipboard::new().and_then(|mut c| c.get_text()) { Ok(mut t) => { let l = find_link(&t); wipe_str(&mut t); match l { Some(l) => { wipe_str(&mut self.link); self.link = l } None => self.tell("There’s no room link on the clipboard.") } } Err(_) => self.tell("There’s nothing to paste.") } }
             if ui.add_enabled(!self.link.trim().is_empty(), egui::Button::new("Go in")).clicked() || go { self.join() }
         });
         ui.add_space(8.0);
@@ -403,7 +427,7 @@ impl App {
                             if ui.button("Take them off").clicked() { self.act(Do::Remove(p.name.clone())); ui.close() }
                         });
                         if p.id.is_none() && open && little_main(ui, "Copy link").clicked() {
-                            match self.live.as_ref().and_then(|h| personal_link(h, &p.name)) { Some(l) => { ui.ctx().copy_text(l); self.tell(format!("Link for {} copied. It works once, so send it only to them.", p.name)) } None => self.tell("The link isn’t ready yet. Try again in a moment.") }
+                            match self.live.as_ref().and_then(|h| personal_link(h, &p.name)) { Some(l) => { ui.ctx().copy_text(l.clone()); self.copied = Some(l); self.tell(format!("Link for {} copied. It works once, so send it only to them.", p.name)) } None => self.tell("The link isn’t ready yet. Try again in a moment.") }
                         }
                         name(ui);
                     });
@@ -589,7 +613,7 @@ impl App {
 
     fn gate(&mut self, ui: &mut Ui) {
         match self.room.stage.clone() {
-            Stage::Over(why) => { ui.add(egui::Label::new(strong("The hole is closed", 34.0))); soft(ui, why); soft(ui, "The names, the chat and the link are gone. Finished files are where you saved them."); if main_button(ui, "Start again").clicked() { self.room = Room::default(); self.link.clear(); self.to.clear(); self.note.clear(); self.dug = None; self.front = Front::Start } }
+            Stage::Over(why) => { ui.add(egui::Label::new(strong("The hole is closed", 34.0))); soft(ui, why); soft(ui, "The names, the chat and the link are gone. Finished files are where you saved them."); if main_button(ui, "Start again").clicked() { self.room = Room::default(); wipe_str(&mut self.link); wipe_str(&mut self.draft); wipe_str(&mut self.note); self.to.clear(); self.dug = None; self.front = Front::Start } }
             _ if self.starting.is_some() => self.waiting(ui, "Opening", "One moment"),
             Stage::Connecting if self.live.is_some() => self.waiting(ui, "Looking for the hole", "This can take up to a minute"),
             Stage::PickName(names) => {
@@ -632,6 +656,16 @@ impl eframe::App for App {
         }
         let moving = self.room.loads.iter().any(|l| l.state == State::Moving);
         ctx.request_repaint_after(Duration::from_millis(if moving || self.dug.as_ref().is_some_and(|d| d.1.elapsed() < Duration::from_secs(7)) { 33 } else if self.live.is_some() || self.starting.is_some() { 200 } else { 1000 }));
+    }
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        self.uncopy();
+        wipe_str(&mut self.note);
+        wipe_str(&mut self.link);
+        wipe_str(&mut self.draft);
+        wipe_str(&mut self.newcomer);
     }
 }
 
